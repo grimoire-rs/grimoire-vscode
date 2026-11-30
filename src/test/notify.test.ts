@@ -1,5 +1,13 @@
 import * as assert from 'assert';
-import { _statusState, notifyError, onBusyChange, runWithStatusProgress } from '../notify';
+import * as vscode from 'vscode';
+import type { GrimResult } from '../grim';
+import {
+  _statusState,
+  notifyError,
+  onBusyChange,
+  reportGrimFailure,
+  runWithStatusProgress,
+} from '../notify';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -77,7 +85,10 @@ suite('notify', () => {
       const a = runWithStatusProgress('Installing', () => new Promise<void>((r) => (releaseA = r)));
       // A nested run (a forced retry inside an install) must NOT re-announce —
       // the views would unlock as soon as the inner one settles.
-      const b = runWithStatusProgress('Overwriting', () => new Promise<void>((r) => (releaseB = r)));
+      const b = runWithStatusProgress(
+        'Overwriting',
+        () => new Promise<void>((r) => (releaseB = r)),
+      );
       assert.deepStrictEqual(seen, ['Installing'], 'one lock for the whole burst');
 
       releaseB();
@@ -97,5 +108,239 @@ suite('notify', () => {
     onBusyChange((busy) => seen.push(busy)).dispose();
     await runWithStatusProgress('Updating', () => Promise.resolve());
     assert.deepStrictEqual(seen, []);
+  });
+
+  suite('actions', () => {
+    type Failure = Extract<GrimResult<unknown>, { ok: false }>;
+    let n = 0;
+    const uniq = (tag: string): string => `act-${Date.now()}-${n++}-${tag}`;
+    const err = (over: Partial<Extract<Failure, { kind: 'error' }>>, message: string): Failure => ({
+      ok: false,
+      kind: 'error',
+      code: 'internal',
+      exitCode: 1,
+      message,
+      ...over,
+    });
+
+    /** Stubs the toast (resolving `pick`) and executeCommand; restores both. */
+    async function withStubs(
+      pick: (items: string[]) => string | undefined,
+      body: (seen: { messages: string[]; items: string[][]; commands: string[] }) => Promise<void>,
+    ): Promise<void> {
+      const win = vscode.window as unknown as { showErrorMessage: unknown };
+      const cmds = vscode.commands as unknown as { executeCommand: unknown };
+      const origWin = win.showErrorMessage;
+      const origCmd = cmds.executeCommand;
+      const seen = { messages: [] as string[], items: [] as string[][], commands: [] as string[] };
+      win.showErrorMessage = async (message: string, ...items: string[]) => {
+        seen.messages.push(message);
+        seen.items.push(items);
+        return pick(items);
+      };
+      cmds.executeCommand = async (command: string) => {
+        seen.commands.push(command);
+      };
+      try {
+        await body(seen);
+      } finally {
+        win.showErrorMessage = origWin;
+        cmds.executeCommand = origCmd;
+      }
+    }
+
+    const fakeOutput = (lines: string[]): vscode.OutputChannel =>
+      ({ appendLine: (s: string) => lines.push(s) }) as unknown as vscode.OutputChannel;
+
+    test('no actions: showErrorMessage gets the message and no items', async () => {
+      await withStubs(
+        () => undefined,
+        async (seen) => {
+          const msg = uniq('plain');
+          notifyError(msg);
+          notifyError(uniq('empty'), { actions: [] });
+          assert.strictEqual(seen.messages[0], msg);
+          assert.deepStrictEqual(seen.items, [[], []]);
+        },
+      );
+    });
+
+    test('two actions: labels in order, the picked one runs once', async () => {
+      const ran: string[] = [];
+      await withStubs(
+        (items) => items[1],
+        async (seen) => {
+          notifyError(uniq('two'), {
+            actions: [
+              { label: 'A', run: () => ran.push('A') },
+              { label: 'B', run: () => ran.push('B') },
+            ],
+          });
+          await sleep(10);
+          assert.deepStrictEqual(seen.items, [['A', 'B']]);
+          assert.deepStrictEqual(ran, ['B']);
+        },
+      );
+    });
+
+    test('a dismissed toast runs nothing', async () => {
+      const ran: string[] = [];
+      await withStubs(
+        () => undefined,
+        async () => {
+          notifyError(uniq('dismiss'), { actions: [{ label: 'A', run: () => ran.push('A') }] });
+          await sleep(10);
+          assert.deepStrictEqual(ran, []);
+        },
+      );
+    });
+
+    test('a throwing or rejecting run leaves no unhandled rejection', async () => {
+      const fired: unknown[] = [];
+      const listener = (reason: unknown): void => {
+        fired.push(reason);
+      };
+      process.on('unhandledRejection', listener);
+      try {
+        for (const run of [
+          () => {
+            throw new Error('sync boom');
+          },
+          () => Promise.reject(new Error('async boom')),
+        ]) {
+          await withStubs(
+            (items) => items[0],
+            async () => {
+              notifyError(uniq('boom'), { actions: [{ label: 'A', run }] });
+              await sleep(20);
+            },
+          );
+        }
+        await sleep(20);
+        assert.deepStrictEqual(fired, []);
+      } finally {
+        process.off('unhandledRejection', listener);
+      }
+    });
+
+    test('dedupe still swallows an identical repeat when actions are given', async () => {
+      await withStubs(
+        () => undefined,
+        async (seen) => {
+          const msg = uniq('dd');
+          const actions = [{ label: 'A', run: () => undefined }];
+          assert.strictEqual(notifyError(msg, { dedupe: true, actions }), true);
+          assert.strictEqual(notifyError(msg, { dedupe: true, actions }), false);
+          assert.strictEqual(seen.messages.length, 1);
+        },
+      );
+    });
+
+    test('reportGrimFailure picks buttons from the failure', async () => {
+      const retry = (): void => {};
+      const cases: [string, Failure, boolean, string[], string?][] = [
+        ['not-found', { ok: false, kind: 'not-found' }, false, ['Install grim', 'Show Output']],
+        [
+          'no-config',
+          err({ reason: 'no-config' }, 'x'),
+          false,
+          ['Initialize Project', 'Show Output'],
+        ],
+        ['75 + retry', err({ exitCode: 75 }, 'x'), true, ['Retry', 'Show Output']],
+        ['75 no retry', err({ exitCode: 75 }, 'x'), false, ['Show Output']],
+        [
+          'auth',
+          err({ code: 'auth' }, 'denied'),
+          true,
+          ['Retry', 'Show Output'],
+          'Run `grim login <registry>` in a terminal, then retry.',
+        ],
+        [
+          'offline',
+          err({ code: 'offline-blocked' }, 'blocked'),
+          false,
+          ['Show Output'],
+          'grim is in offline mode.',
+        ],
+        [
+          'anchor-escape',
+          err({ reason: 'anchor-escape', exitCode: 75 }, 'x'),
+          true,
+          ['Show Output'],
+        ],
+        ['forceable', err({ forceable: true }, 'x'), true, ['Show Output']],
+      ];
+      for (const [name, failure, withRetry, labels, tail] of cases) {
+        await withStubs(
+          () => undefined,
+          async (seen) => {
+            reportGrimFailure(
+              failure,
+              fakeOutput([]),
+              undefined,
+              withRetry ? { retry } : undefined,
+            );
+            assert.deepStrictEqual(seen.items, [labels], name);
+            if (tail !== undefined) {
+              assert.ok((seen.messages[0] ?? '').endsWith(tail), `${name}: ${seen.messages[0]}`);
+            }
+          },
+        );
+      }
+    });
+
+    test('clicking a label runs the matching command or the retry closure once', async () => {
+      const cases: [string, Failure, string][] = [
+        ['Install grim', { ok: false, kind: 'not-found' }, 'grimoire.installGrim'],
+        ['Initialize Project', err({ reason: 'no-config' }, 'x'), 'grimoire.initProject'],
+        ['Show Output', err({}, 'x'), 'grimoire.showOutput'],
+      ];
+      for (const [label, failure, command] of cases) {
+        await withStubs(
+          (items) => items.find((i) => i === label),
+          async (seen) => {
+            reportGrimFailure(failure, fakeOutput([]));
+            await sleep(10);
+            assert.deepStrictEqual(seen.commands, [command], label);
+          },
+        );
+      }
+      let retried = 0;
+      await withStubs(
+        (items) => items.find((i) => i === 'Retry'),
+        async (seen) => {
+          reportGrimFailure(err({ exitCode: 75 }, 'x'), fakeOutput([]), undefined, {
+            retry: () => retried++,
+          });
+          await sleep(10);
+          assert.strictEqual(retried, 1);
+          assert.deepStrictEqual(seen.commands, []);
+        },
+      );
+    });
+
+    test('reportGrimFailure logs the message and arms the dedupe', async () => {
+      await withStubs(
+        () => undefined,
+        async (seen) => {
+          const lines: string[] = [];
+          const message = uniq('log');
+          reportGrimFailure(err({}, message), fakeOutput(lines), 'grim add');
+          assert.deepStrictEqual(lines, [`error: ${message}`]);
+          assert.strictEqual(seen.messages[0], `Grimoire: grim add: ${message}`);
+          assert.strictEqual(notifyError(seen.messages[0], { dedupe: true }), false);
+        },
+      );
+    });
+
+    test('a message with a command link is neutralised in the toast', async () => {
+      await withStubs(
+        () => undefined,
+        async (seen) => {
+          reportGrimFailure(err({}, uniq('[x](command:evil)')), fakeOutput([]));
+          assert.ok(!(seen.messages[0] ?? '').includes(']('), seen.messages[0]);
+        },
+      );
+    });
   });
 });

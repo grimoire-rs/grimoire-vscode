@@ -3,6 +3,7 @@
 // banner on top of the details panel shifts the whole UI) — progress lives in
 // the status bar, warnings/errors in the VS Code notification popup.
 import * as vscode from 'vscode';
+import { failureActions, type FailureActionKind } from './failureActions';
 import { dialogText, type GrimResult } from './grim';
 
 let item: vscode.StatusBarItem | undefined;
@@ -76,16 +77,23 @@ const DEDUPE_MS = 5000;
 let lastMessage: string | undefined;
 let lastAt = 0;
 
-/** Shows an error notification. A distinct user action's failure must never be
- *  swallowed, so dedupe is OPT-IN: only background/burst sources (catalog
- *  refresh fan-out, watch-driven revalidation) pass `dedupe: true`; they drop
- *  a repeat of the same message within the window. Every call records the
- *  message, so a user-action error still arms the dedupe for the background
- *  echo of the same failure. Returns whether it was shown (test seam);
- *  `windowMs` overrides the window so tests can cross it in real time. */
+/** Shows an error notification, optionally with action buttons. A distinct
+ *  user action's failure must never be swallowed, so dedupe is OPT-IN: only
+ *  background/burst sources (catalog refresh fan-out, watch-driven
+ *  revalidation) pass `dedupe: true`; they drop a repeat of the same message
+ *  within the window. Every call records the message, so a user-action error
+ *  still arms the dedupe for the background echo of the same failure. With
+ *  `actions`, a click runs that action's `run` once; a dismissed toast runs
+ *  nothing; a failing `run` is swallowed. Returns whether it was shown (test
+ *  seam) without awaiting the toast; `windowMs` overrides the window so tests
+ *  can cross it in real time. */
 export function notifyError(
   message: string,
-  opts?: { dedupe?: boolean; windowMs?: number },
+  opts?: {
+    dedupe?: boolean;
+    windowMs?: number;
+    actions?: readonly { label: string; run: () => unknown }[];
+  },
 ): boolean {
   const now = Date.now();
   const windowMs = opts?.windowMs ?? DEDUPE_MS;
@@ -94,25 +102,68 @@ export function notifyError(
   }
   lastMessage = message;
   lastAt = now;
-  void vscode.window.showErrorMessage(message);
+  const actions = opts?.actions ?? [];
+  if (actions.length === 0) {
+    void vscode.window.showErrorMessage(message);
+    return true;
+  }
+  void Promise.resolve(vscode.window.showErrorMessage(message, ...actions.map((a) => a.label)))
+    .then((picked) => {
+      const action = actions.find((a) => a.label === picked);
+      return action === undefined ? undefined : Promise.resolve().then(() => action.run());
+    })
+    .catch(() => {
+      // the action reports its own failure; an unhandled rejection here would
+      // surface as a second, anonymous error
+    });
   return true;
 }
 
-/** Shared failure-report tail for every action host + recovery helper: turns
- *  a failed GrimResult into the "grim executable not found" fallback, logs it
- *  to the output channel, and shows the error toast. `context` (e.g. `grim
- *  add`) is named in the toast when the caller wants to say which command
- *  failed; omitted for a bare message. */
+function actionFor(
+  kind: FailureActionKind,
+  retry: (() => unknown) | undefined,
+): { label: string; run: () => unknown } {
+  switch (kind) {
+    case 'install-grim':
+      return {
+        label: 'Install grim',
+        run: () => vscode.commands.executeCommand('grimoire.installGrim'),
+      };
+    case 'init-project':
+      return {
+        label: 'Initialize Project',
+        run: () => vscode.commands.executeCommand('grimoire.initProject'),
+      };
+    case 'retry':
+      return { label: 'Retry', run: () => retry?.() };
+    case 'show-output':
+      return {
+        label: 'Show Output',
+        run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+      };
+  }
+}
+
+/** Shared failure-report tail for every action host + recovery helper: logs
+ *  a failed GrimResult to the output channel and shows the error toast with
+ *  the buttons `failureActions` picks (Retry only when `opts.retry` is given).
+ *  `context` (e.g. `grim add`) is named in the toast when the caller wants to
+ *  say which command failed; omitted for a bare message. Returns at once. */
 export function reportGrimFailure(
   result: Extract<GrimResult<unknown>, { ok: false }>,
   output: vscode.OutputChannel,
   context?: string,
+  opts?: { retry?: () => unknown },
 ): void {
   const message = result.kind === 'not-found' ? 'grim executable not found' : result.message;
   output.appendLine(`error: ${message}`);
+  const { actions, remedy } = failureActions(result, { canRetry: opts?.retry !== undefined });
   // grim's message can quote a registry or the workspace's config, and a
-  // notification renders `[label](command:…)` as a link.
-  notifyError(`Grimoire: ${context ? `${context}: ` : ''}${dialogText(message, 1000)}`);
+  // notification renders `[label](command:…)` as a link. The remedy is a fixed
+  // string from the table, so it skips dialogText.
+  const body = `Grimoire: ${context ? `${context}: ` : ''}${dialogText(message, 1000)}`;
+  const text = remedy === undefined ? body : `${body}${/[.!?]$/.test(body) ? ' ' : '. '}${remedy}`;
+  notifyError(text, { actions: actions.map((k) => actionFor(k, opts?.retry)) });
 }
 
 /** Test seam: observable status-bar state (StatusBarItem exposes no `visible`). */
