@@ -28,7 +28,13 @@ import {
   supportsRegistryEditing,
   updateDecision,
 } from './installer';
-import { initNotify, notifyError, onBusyChange, runWithStatusProgress } from './notify';
+import {
+  initNotify,
+  notifyError,
+  onBusyChange,
+  reportGrimFailure,
+  runWithStatusProgress,
+} from './notify';
 import { CheckScheduler, CHECK_DEBOUNCE_MS } from './checkScheduler';
 import { Prefetcher } from './prefetch';
 import { ScopeService, type CheckStore, type CheckedFields } from './scopes';
@@ -267,6 +273,15 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
       output.appendLine(`grim install failed: ${message}`);
       notifyError(
         `Installing grim failed: ${message}. See https://grimoire.rs for manual installation.`,
+        {
+          actions: [
+            { label: 'Retry', run: () => vscode.commands.executeCommand('grimoire.installGrim') },
+            {
+              label: 'Show Output',
+              run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+            },
+          ],
+        },
       );
     }
   };
@@ -286,14 +301,17 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
       readConfig().defaultScope === 'project' && (await scopes.projectConfigured())
         ? 'project'
         : 'global';
-    await suspendWhile(async () => {
-      const result = await scopes.run<ActionReport>(addArgs(`${refRepo(ref)}:${tag}`), scope);
-      if (!result.ok) {
-        const message = result.kind === 'not-found' ? 'grim executable not found' : result.message;
-        notifyError(`Grimoire: ${message}`);
-      }
-      await refreshAll();
-    });
+    // Retry re-runs the pin with the tag and scope already chosen.
+    const attempt = (): Promise<void> =>
+      suspendWhile(async () => {
+        const args = addArgs(`${refRepo(ref)}:${tag}`);
+        const result = await scopes.run<ActionReport>(args, scope);
+        if (!result.ok && !offerLock(result, args, scope, scopes, output, refreshAll)) {
+          reportGrimFailure(result, output, undefined, { retry: attempt });
+        }
+        await refreshAll();
+      });
+    await attempt();
   };
 
   // Focuses the sidebar's Browse tab and seeds its search box — the shared
@@ -539,8 +557,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
    *  restrict any of this.) Reading trust once at activation would be both
    *  untestable and wrong: it can be granted mid-session, which is what
    *  onDidGrantWorkspaceTrust below re-runs a refresh for. */
-  const mayCheck = (): boolean =>
-    vscode.workspace.isTrusted && readConfig().checkArtifactUpdates;
+  const mayCheck = (): boolean => vscode.workspace.isTrusted && readConfig().checkArtifactUpdates;
 
   /** Every refresh asks for update verdicts; this collapses the asking. There
    *  is no daily throttle any more — `update_available` exists only in a
@@ -702,8 +719,12 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     vscode.commands.registerCommand('grimoire.showComfortableCards', () =>
       sidebar.viewAction('toggle-density'),
     ),
-    vscode.commands.registerCommand('grimoire.showTreeView', () => sidebar.viewAction('toggle-mode')),
-    vscode.commands.registerCommand('grimoire.showFlatList', () => sidebar.viewAction('toggle-mode')),
+    vscode.commands.registerCommand('grimoire.showTreeView', () =>
+      sidebar.viewAction('toggle-mode'),
+    ),
+    vscode.commands.registerCommand('grimoire.showFlatList', () =>
+      sidebar.viewAction('toggle-mode'),
+    ),
     vscode.commands.registerCommand('grimoire.groupArtifacts', () =>
       sidebar.viewAction('toggle-grouping'),
     ),
@@ -754,7 +775,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
               if (offerLock(result, updateArgs(), scope, scopes, output, refreshAll)) {
                 return;
               }
-              notifyError(`Grimoire: grim update (${scope}): ${message}`);
+              reportGrimFailure(result, output, `grim update (${scope})`, {
+                retry: () => vscode.commands.executeCommand('grimoire.updateAll'),
+              });
               return;
             }
             // Boundary guard: an envelope that parses ok but whose `items` is
@@ -837,9 +860,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
       suspendWhile(async () => {
         const result = await scopes.run<ActionReport>(initArgs(), 'project');
         if (!result.ok) {
-          const message =
-            result.kind === 'not-found' ? 'grim executable not found' : result.message;
-          notifyError(`Grimoire: ${message}`);
+          reportGrimFailure(result, output, undefined, {
+            retry: () => vscode.commands.executeCommand('grimoire.initProject'),
+          });
         } else {
           void vscode.window.showInformationMessage('Created grimoire.toml');
         }

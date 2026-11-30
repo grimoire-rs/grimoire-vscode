@@ -130,6 +130,8 @@ export class HookPrompter {
         if (!result.ok) {
           failed = true;
           if (!offerLock(result, args, 'project', this.scopes, this.output, this.onDone)) {
+            // Never pass `retry` here: it would re-run `grim hook allow` and grant
+            // consent again without the grim status re-check above.
             reportGrimFailure(result, this.output, `grim ${args[0]}`);
           }
           return;

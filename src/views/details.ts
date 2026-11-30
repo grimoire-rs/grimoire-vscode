@@ -72,7 +72,7 @@ import { esc, renderDetails } from '../webview/render';
 import { render } from '@lit-labs/ssr';
 import { collectResultSync } from '@lit-labs/ssr/lib/render-result.js';
 import { webviewHtml } from './html';
-import { scopeStatuses } from './sidebar';
+import { CATALOG_ERROR_ACTIONS, scopeStatuses } from './sidebar';
 import { pickVersion } from './pickVersion';
 import { offerForcedRetry, offerRefusedRetry } from './forceRetry';
 import { offerFullUpdate, offerLock } from './staleLock';
@@ -928,6 +928,26 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
     await this.suspendWhile(() => this.actionInner(repo, panel, steps, scope, busy, staleLockName));
   }
 
+  /** Toast Retry: re-enters `action` for the same gesture. The toast outlives
+   *  the panel, and a disposed or retargeted one would throw on the busy post,
+   *  so fall back to the panel now showing `repo`, or do nothing when none is. */
+  private async retryAction(
+    repo: string,
+    panel: vscode.WebviewPanel,
+    steps: string[][],
+    scope: Scope,
+    busy: string,
+    staleLockName?: string,
+  ): Promise<void> {
+    const current = this.repoOf(panel);
+    const usable = !this.disposedPanels.has(panel) && (current === undefined || current === repo);
+    const target = usable ? panel : this.panels.get(repo);
+    if (target === undefined || this.disposedPanels.has(target)) {
+      return;
+    }
+    await this.action(repo, target, steps, scope, busy, staleLockName);
+  }
+
   private async actionInner(
     repo: string,
     panel: vscode.WebviewPanel,
@@ -987,7 +1007,12 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
           const refused = offerInstallRefusal(result, args, scope, this.scopes, this.output);
           if (!refused) {
             // Name the failing step — an init→add sequence can fail halfway.
-            reportGrimFailure(result, this.output, `grim ${args[0]}`);
+            // Retry resumes at the failing step: an init that already succeeded
+            // must not run again before the add it was a prerequisite for.
+            const rest = steps.slice(Math.max(0, steps.indexOf(args)));
+            reportGrimFailure(result, this.output, `grim ${args[0]}`, {
+              retry: () => this.retryAction(repo, panel, rest, scope, busy, staleLockName),
+            });
           }
           // Refresh the views even on failure, then clear the busy state. Any
           // failure can leave state behind — an earlier step in the sequence
@@ -1692,7 +1717,7 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
       // Cold: vm.error (fetch failed, no content) renders the in-body error block.
       // Also surface it as a notification — deduped, so a watch storm won't spam.
       if (vm.error) {
-        notifyError(`Grimoire: ${vm.error}`, { dedupe: true });
+        notifyError(`Grimoire: ${vm.error}`, { dedupe: true, actions: CATALOG_ERROR_ACTIONS });
       }
       await this.postBuilt(repo, panel, vm);
       return;
@@ -1705,7 +1730,7 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
       const message = vm.error ?? 'Refresh failed — showing cached data';
       this.output.appendLine(`details revalidate failed for ${repo}: ${message}`);
       this.lastFailure.set(repo, message);
-      notifyError(`Grimoire: ${message}`, { dedupe: true });
+      notifyError(`Grimoire: ${message}`, { dedupe: true, actions: CATALOG_ERROR_ACTIONS });
       this.postRevalidate(panel, 'failed', message);
       return;
     }

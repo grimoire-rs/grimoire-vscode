@@ -13,7 +13,7 @@ import {
   type GrimResult,
   type Scope,
 } from '../grim';
-import { notifyError, runWithStatusProgress } from '../notify';
+import { notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
 import type { ScopeService } from '../scopes';
 
 /** One installed scope of the old artifact to switch. `kind`/`name` are the
@@ -81,15 +81,26 @@ export async function switchToReplacement(params: {
       for (const target of targets) {
         const added = await runRetrying(scopes, addArgs(replacedBy), target.scope);
         if (!added.ok) {
-          const message = added.kind === 'not-found' ? 'grim executable not found' : added.message;
-          output.appendLine(`error: ${message}`);
-          const collision = added.kind === 'error' && added.exitCode === 64;
-          notifyError(
-            collision
-              ? `Grimoire: cannot switch ${oldName} to ${replacedBy} — an artifact with that ` +
-                  `name is already installed under a different source. Resolve it manually.`
-              : `Grimoire: grim add: ${message}`,
-          );
+          // No retry on either failure: the switch is two steps, and re-running
+          // one alone would leave it half done.
+          if (added.kind === 'error' && added.exitCode === 64) {
+            // A name collision has its own wording, not grim's usage text.
+            output.appendLine(`error: ${added.message}`);
+            notifyError(
+              `Grimoire: cannot switch ${oldName} to ${replacedBy} — an artifact with that ` +
+                `name is already installed under a different source. Resolve it manually.`,
+              {
+                actions: [
+                  {
+                    label: 'Show Output',
+                    run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+                  },
+                ],
+              },
+            );
+          } else {
+            reportGrimFailure(added, output, 'grim add');
+          }
           return; // abort — nothing torn down
         }
         const removed = await runRetrying(
@@ -98,11 +109,10 @@ export async function switchToReplacement(params: {
           target.scope,
         );
         if (!removed.ok) {
-          const message =
-            removed.kind === 'not-found' ? 'grim executable not found' : removed.message;
-          output.appendLine(`error: ${message}`);
-          notifyError(
-            `Grimoire: installed ${replacedBy} but could not remove ${oldName} — remove it manually.`,
+          reportGrimFailure(
+            removed,
+            output,
+            `installed ${replacedBy} but could not remove ${oldName} — remove it manually`,
           );
           return;
         }

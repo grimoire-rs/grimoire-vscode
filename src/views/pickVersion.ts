@@ -15,6 +15,7 @@ import { reportGrimFailure, runWithStatusProgress } from '../notify';
 import type { ScopeService } from '../scopes';
 import { artifactName, refRepo } from '../webview/model';
 import { offerForcedRetry } from './forceRetry';
+import { offerLock } from './staleLock';
 
 export async function pickVersion(
   repo: string,
@@ -43,34 +44,45 @@ export async function pickVersion(
   // refRepo strips any tag on the incoming repo (deep links can arrive
   // tagged) so we pin a single tag, never repo:1.5.0:1.4.2.
   const addStep = addArgs(`${refRepo(repo)}:${tag}`);
-  const { args, result } = await runWithStatusProgress(
-    `Installing ${artifactName(repo)}:${tag}`,
-    async () => {
-      // A preselected project scope may still lack grimoire.toml; `grim add`
-      // there errors before any network, so create the config first (item 1).
-      // projectNeedsInit (not !projectConfigured): a FAILED probe must not
-      // trigger init — see the method's doc.
-      if (scope === 'project' && (await scopes.projectNeedsInit())) {
-        const init = await scopes.run<ActionReport>(initArgs(), 'project');
-        if (!init.ok) {
-          return { args: initArgs(), result: init };
+  // Everything after the prompts, so the toast's Retry re-runs the same pin
+  // without asking for the tag and scope again.
+  const install = async (): Promise<void> => {
+    const { args, result } = await runWithStatusProgress(
+      `Installing ${artifactName(repo)}:${tag}`,
+      async () => {
+        // A preselected project scope may still lack grimoire.toml; `grim add`
+        // there errors before any network, so create the config first (item 1).
+        // projectNeedsInit (not !projectConfigured): a FAILED probe must not
+        // trigger init — see the method's doc.
+        if (scope === 'project' && (await scopes.projectNeedsInit())) {
+          const init = await scopes.run<ActionReport>(initArgs(), 'project');
+          if (!init.ok) {
+            return { args: initArgs(), result: init };
+          }
         }
+        return { args: addStep, result: await scopes.run<ActionReport>(addStep, scope) };
+      },
+    );
+    if (!result.ok) {
+      // No lock yet: offer Run grim lock + retry, same slot as the sidebar and
+      // details hosts (before the force offer).
+      if (offerLock(result, args, scope, scopes, output, onDone)) {
+        await onDone();
+        return;
       }
-      return { args: addStep, result: await scopes.run<ActionReport>(addStep, scope) };
-    },
-  );
-  if (!result.ok) {
-    // A forceable drift refusal offers an Overwrite confirm; an anchor-escape
-    // refusal gets a non-modal notice with no override — both handled instead
-    // of the plain error toast below (the third funnel this offers alongside
-    // sidebar.ts and details.ts — a tagged pin can hit the same refusals a
-    // plain install does).
-    if (await offerForcedRetry(result, args, scope, scopes, output, onDone)) {
-      return;
+      // A forceable drift refusal offers an Overwrite confirm; an anchor-escape
+      // refusal gets a non-modal notice with no override — both handled instead
+      // of the plain error toast below (the third funnel this offers alongside
+      // sidebar.ts and details.ts — a tagged pin can hit the same refusals a
+      // plain install does).
+      if (await offerForcedRetry(result, args, scope, scopes, output, onDone)) {
+        return;
+      }
+      reportGrimFailure(result, output, undefined, { retry: install });
     }
-    reportGrimFailure(result, output);
-  }
-  await onDone();
+    await onDone();
+  };
+  await install();
 }
 
 /** Prompts for scope only when project scope is configured; otherwise global. */

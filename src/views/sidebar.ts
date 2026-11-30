@@ -60,6 +60,13 @@ import { offerFullUpdate, offerLock } from './staleLock';
 import { switchToReplacement } from './switchReplacement';
 import { offerInstallRefusal } from './updateRefusal';
 
+/** Buttons for the deduped catalog-error toast. One list for the sidebar and
+ *  the details panel, so the toast does not depend on which view fires first. */
+export const CATALOG_ERROR_ACTIONS = [
+  { label: 'Retry', run: () => vscode.commands.executeCommand('grimoire.refresh') },
+  { label: 'Show Output', run: () => vscode.commands.executeCommand('grimoire.showOutput') },
+] as const;
+
 /** globalState key for the view preference (density / list-vs-tree / grouping). */
 const VIEW_PREFS_KEY = 'grimoire.sidebar.view';
 
@@ -661,7 +668,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       // at a modified artifact may already have materialized the ones before it.
       if (!offerInstallRefusal(result, args, scope, this.scopes, this.output)) {
         // Name the failing step — an init→add sequence can fail halfway.
-        reportGrimFailure(result, this.output, `grim ${args[0]}`);
+        // Retry resumes at the failing step: an init that already succeeded
+        // must not run again before the add it was a prerequisite for.
+        const rest = steps.slice(Math.max(0, steps.indexOf(args)));
+        reportGrimFailure(result, this.output, `grim ${args[0]}`, {
+          retry: () => this.runAction(rest, scope, title, staleLockName),
+        });
       }
     } else {
       // grim >= 0.13.0 reports a refused update as a NORMAL report (exit 65,
@@ -899,7 +911,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (catalogError !== undefined) {
       // Other refresh triggers can race a watcher-driven one and carry the same
       // error; notifyError's dedupe collapses them to one popup.
-      notifyError(`Grimoire: ${catalogError}`, { dedupe: true });
+      notifyError(`Grimoire: ${catalogError}`, { dedupe: true, actions: CATALOG_ERROR_ACTIONS });
     }
     this.postState({
       phase: catalogError !== undefined ? 'error' : 'ready',
