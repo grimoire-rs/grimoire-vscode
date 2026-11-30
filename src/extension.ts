@@ -149,7 +149,13 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
   scopes.logExecutable();
   const catalog = new CatalogService(scopes);
 
-  const runRefresh = async (options: RefreshOptions): Promise<void> => {
+  const refreshFailedActions = (): { label: string; run: () => unknown }[] => [
+    { label: 'Retry', run: () => vscode.commands.executeCommand('grimoire.refresh') },
+    { label: 'Show Output', run: () => vscode.commands.executeCommand('grimoire.showOutput') },
+  ];
+
+  // Resolves true when a participant failed; the drain below owns the one toast.
+  const runRefresh = async (options: RefreshOptions): Promise<boolean> => {
     // sidebar.refresh posts its loading state BEFORE taking the snapshot (the
     // slow part), so the webview's refreshing-footer timer starts at t=0; the
     // details panels take their own snapshots inside buildVM regardless.
@@ -159,6 +165,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     // others mid-round nor skip the self-heal below (an install's refresh that
     // arms the freshly-downloaded grim's watchers relies on it). Each rejection
     // is logged, never silently swallowed.
+    let failed = false;
     const results = await Promise.allSettled([
       sidebar.refresh(options),
       details.refreshOpenPanels(options),
@@ -169,6 +176,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
         const reason: unknown = result.reason;
         const message = reason instanceof Error ? reason.message : String(reason);
         output.appendLine(`refresh participant failed: ${message}`);
+        failed = true;
       }
     }
     // Self-heal the watchers. rebuildWatchers runs once at activation off a
@@ -190,6 +198,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     if (!options.check) {
       checkScheduler.request();
     }
+    return failed;
   };
 
   // Refreshes coalesce instead of piling up. A watcher event, a command, a
@@ -218,22 +227,21 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
           // and reject callers whose round never ran (grimoire.refresh hands
           // that promise to VS Code, which reports a command failure for a
           // refresh that did not happen).
+          // One toast per notify round, whichever path failed: a participant
+          // rejection or a throw after them.
+          let failed: boolean;
           try {
-            await runRefresh(next);
+            failed = await runRefresh(next);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             output.appendLine(`refresh failed: ${message}`);
-            if (next.notify) {
-              // The drain still resolves, so VS Code shows no second error.
-              notifyError('Grimoire: refresh failed. See the output for details.', {
-                actions: [
-                  {
-                    label: 'Show Output',
-                    run: () => vscode.commands.executeCommand('grimoire.showOutput'),
-                  },
-                ],
-              });
-            }
+            failed = true;
+          }
+          if (failed && next.notify) {
+            // The drain still resolves, so VS Code shows no second error.
+            notifyError('Grimoire: refresh failed. See the output for details.', {
+              actions: refreshFailedActions(),
+            });
           }
         }
       } finally {
@@ -761,7 +769,10 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     // Network-verified update/deprecation check (`grim status --check`), on
     // explicit request only — plain refreshes stay offline and cheap.
     vscode.commands.registerCommand('grimoire.checkArtifactUpdates', () => checkNow()),
-    vscode.commands.registerCommand('grimoire.updateAll', async () => {
+    // A Retry reruns only the scope that failed (`only`), never one that
+    // already updated; a command argument other than a scope is ignored.
+    vscode.commands.registerCommand('grimoire.updateAll', async function updateAll(arg?: unknown) {
+      const only = arg === 'project' || arg === 'global' ? arg : undefined;
       // Refusals are COLLECTED here and shown after everything has settled.
       // A VS Code error notification carrying buttons does not auto-dismiss, so
       // awaiting one inside the wrappers below meant a project-scope refusal
@@ -796,7 +807,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
                 return;
               }
               reportGrimFailure(result, output, `grim update (${scope})`, {
-                retry: () => vscode.commands.executeCommand('grimoire.updateAll'),
+                retry: () => updateAll(scope),
               });
               return;
             }
@@ -841,16 +852,18 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
               refusals.push(() => offerModifiedRefusal(scopes, scope, 'update', { refused }));
             }
           };
-          if (await scopes.projectConfigured()) {
+          if (only !== 'global' && (await scopes.projectConfigured())) {
             await handle(
               'project',
               await scopes.run<ItemsEnvelope<UpdateEntry>>(updateArgs(), 'project'),
             );
           }
-          await handle(
-            'global',
-            await scopes.run<ItemsEnvelope<UpdateEntry>>(updateArgs(), 'global'),
-          );
+          if (only !== 'project') {
+            await handle(
+              'global',
+              await scopes.run<ItemsEnvelope<UpdateEntry>>(updateArgs(), 'global'),
+            );
+          }
           // Reap only ever fires against an explicitly set `[options].clients`
           // (grim-side gate) — autodetect leaves both arrays empty on every
           // row, so this toast stays silent on the common path.

@@ -567,7 +567,11 @@ export class SettingsManager {
       const result = await this.scopes.run<ActionReport>(initArgs(), scope);
       if (!result.ok) {
         reportGrimFailure(result, this.output, undefined, {
-          retry: () => this.initScope(panel, scope),
+          retry: () => {
+            // the captured panel may be gone by the time Retry is clicked
+            const live = this.disposedPanels.has(panel) ? this.panel : panel;
+            return live ? this.initScope(live, scope) : undefined;
+          },
         });
       } else {
         void vscode.window.showInformationMessage(

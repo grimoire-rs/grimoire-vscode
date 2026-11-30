@@ -19,6 +19,8 @@ suite('failureActions', () => {
   test('row 2: anchor-escape gets only show-output', () => {
     assert.deepStrictEqual(failureActions(err('usage', { reason: 'anchor-escape' }), yes), {
       actions: ['show-output'],
+      remedy:
+        'A recorded path resolves outside its install root, so grim will not read or write through it. Uninstall the artifact and install it again. Files may remain on disk.',
     });
   });
   test('row 3: forceable gets only show-output', () => {

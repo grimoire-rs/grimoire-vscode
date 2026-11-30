@@ -21,6 +21,7 @@ import {
   type ActionReport,
   type GrimResult,
   type Scope,
+  dialogText,
 } from '../grim';
 import type { CatalogService } from '../catalog';
 import type { CachedCardMeta } from '../detailsCache';
@@ -911,7 +912,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (catalogError !== undefined) {
       // Other refresh triggers can race a watcher-driven one and carry the same
       // error; notifyError's dedupe collapses them to one popup.
-      notifyError(`Grimoire: ${catalogError}`, { dedupe: true, actions: CATALOG_ERROR_ACTIONS });
+      notifyError(`Grimoire: ${dialogText(catalogError, 1000)}`, {
+        dedupe: true,
+        actions: CATALOG_ERROR_ACTIONS,
+      });
     }
     this.postState({
       phase: catalogError !== undefined ? 'error' : 'ready',

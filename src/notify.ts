@@ -157,13 +157,18 @@ export function reportGrimFailure(
 ): void {
   const message = result.kind === 'not-found' ? 'grim executable not found' : result.message;
   output.appendLine(`error: ${message}`);
-  const { actions, remedy } = failureActions(result, { canRetry: opts?.retry !== undefined });
+  const retry = opts?.retry;
+  const { actions, remedy } = failureActions(result, { canRetry: retry !== undefined });
   // grim's message can quote a registry or the workspace's config, and a
   // notification renders `[label](command:…)` as a link. The remedy is a fixed
   // string from the table, so it skips dialogText.
   const body = `Grimoire: ${context ? `${context}: ` : ''}${dialogText(message, 1000)}`;
   const text = remedy === undefined ? body : `${body}${/[.!?]$/.test(body) ? ' ' : '. '}${remedy}`;
-  notifyError(text, { actions: actions.map((k) => actionFor(k, opts?.retry)) });
+  notifyError(text, {
+    actions: actions.map((k) =>
+      actionFor(k, retry === undefined ? undefined : () => guardHandler(output, 'retry', retry)),
+    ),
+  });
 }
 
 /** Runs a webview message handler so a rejection is logged and shown, not left

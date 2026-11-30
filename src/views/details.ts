@@ -21,6 +21,7 @@ import {
   type RateReport,
   type Scope,
   type SearchItem,
+  dialogText,
 } from '../grim';
 import {
   CACHE_VERSION,
@@ -1717,7 +1718,10 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
       // Cold: vm.error (fetch failed, no content) renders the in-body error block.
       // Also surface it as a notification — deduped, so a watch storm won't spam.
       if (vm.error) {
-        notifyError(`Grimoire: ${vm.error}`, { dedupe: true, actions: CATALOG_ERROR_ACTIONS });
+        notifyError(`Grimoire: ${dialogText(vm.error, 1000)}`, {
+          dedupe: true,
+          actions: CATALOG_ERROR_ACTIONS,
+        });
       }
       await this.postBuilt(repo, panel, vm);
       return;
@@ -1730,7 +1734,10 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
       const message = vm.error ?? 'Refresh failed — showing cached data';
       this.output.appendLine(`details revalidate failed for ${repo}: ${message}`);
       this.lastFailure.set(repo, message);
-      notifyError(`Grimoire: ${message}`, { dedupe: true, actions: CATALOG_ERROR_ACTIONS });
+      notifyError(`Grimoire: ${dialogText(message, 1000)}`, {
+        dedupe: true,
+        actions: CATALOG_ERROR_ACTIONS,
+      });
       this.postRevalidate(panel, 'failed', message);
       return;
     }

@@ -23,7 +23,10 @@ export function failureActions(
     return out(['install-grim']);
   }
   if ((failure.reason ?? '').trim().toLowerCase() === 'anchor-escape') {
-    return out([]);
+    return out(
+      [],
+      'A recorded path resolves outside its install root, so grim will not read or write through it. Uninstall the artifact and install it again. Files may remain on disk.',
+    );
   }
   if (failure.forceable === true) {
     return out([]);

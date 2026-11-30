@@ -320,6 +320,36 @@ suite('notify', () => {
       );
     });
 
+    test('a Retry that rejects is logged and toasted once, with no unhandled rejection', async () => {
+      const fired: unknown[] = [];
+      const listener = (reason: unknown): void => {
+        fired.push(reason);
+      };
+      process.on('unhandledRejection', listener);
+      const lines: string[] = [];
+      try {
+        await withStubs(
+          (items) => items.find((i) => i === 'Retry'),
+          async (seen) => {
+            reportGrimFailure(err({ exitCode: 75 }, uniq('rt')), fakeOutput(lines), undefined, {
+              retry: () => Promise.reject(new Error('retry boom')),
+            });
+            await sleep(30);
+            assert.strictEqual(lines.filter((l) => l.startsWith('error: retry:')).length, 1);
+            assert.strictEqual(
+              seen.messages.filter((m) => m.includes('retry failed')).length,
+              1,
+              JSON.stringify(seen.messages),
+            );
+          },
+        );
+        await sleep(20);
+        assert.deepStrictEqual(fired, []);
+      } finally {
+        process.off('unhandledRejection', listener);
+      }
+    });
+
     test('reportGrimFailure logs the message and arms the dedupe', async () => {
       await withStubs(
         () => undefined,
