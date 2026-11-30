@@ -166,6 +166,27 @@ export function reportGrimFailure(
   notifyError(text, { actions: actions.map((k) => actionFor(k, opts?.retry)) });
 }
 
+/** Runs a webview message handler so a rejection is logged and shown, not left
+ *  unhandled. The toast text is fixed: an exception can quote registry or
+ *  config content, and a notification renders `[label](command:…)` as a link,
+ *  so the detail goes to the output channel only. */
+export function guardHandler(output: vscode.OutputChannel, what: string, run: () => unknown): void {
+  const fail = (err: unknown): void => {
+    const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    output.appendLine(`error: ${what}: ${detail}`);
+    notifyError(`Grimoire: ${what} failed. See the output for details.`, {
+      actions: [
+        { label: 'Show Output', run: () => vscode.commands.executeCommand('grimoire.showOutput') },
+      ],
+    });
+  };
+  try {
+    Promise.resolve(run()).catch(fail);
+  } catch (err) {
+    fail(err);
+  }
+}
+
 /** Test seam: observable status-bar state (StatusBarItem exposes no `visible`). */
 export function _statusState(): { visible: boolean; text: string; refs: number } {
   return { visible, text: item?.text ?? '', refs };

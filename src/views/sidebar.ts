@@ -53,7 +53,7 @@ import {
   type ViewAction,
   type ViewOptions,
 } from '../webview/protocol';
-import { notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
+import { guardHandler, notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
 import { webviewHtml } from './html';
 import { offerForcedRetry, offerRefusedRetry } from './forceRetry';
 import { offerFullUpdate, offerLock } from './staleLock';
@@ -336,7 +336,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.ready = false;
     });
     view.webview.onDidReceiveMessage((message: SidebarToHost) => {
-      void this.handleMessage(message);
+      guardHandler(this.output, 'sidebar action', () => this.handleMessage(message));
     });
   }
 

@@ -19,6 +19,7 @@
 // activation module need this.
 import * as vscode from 'vscode';
 import { dialogText, isForceable, type GrimResult, type Scope } from '../grim';
+import { notifyError } from '../notify';
 import type { ScopeService } from '../scopes';
 import { declaredKey, refRepo } from '../webview/model';
 
@@ -89,11 +90,7 @@ export async function offerModifiedRefusal(
     message = `Grimoire: ${operation} (${scope}) stopped — ${reason}${named}`;
   }
   if (single !== undefined && repo !== undefined) {
-    const choice = await vscode.window.showErrorMessage(
-      message,
-      `Open ${single}`,
-      'Show Output',
-    );
+    const choice = await vscode.window.showErrorMessage(message, `Open ${single}`, 'Show Output');
     if (choice === `Open ${single}`) {
       await vscode.commands.executeCommand('grimoire.openDetails', repo);
     } else if (choice === 'Show Output') {
@@ -144,8 +141,13 @@ export function offerInstallRefusal(
   // snapshot fallback inside can reject too. An unhandled rejection in the
   // extension host would leave nothing in the channel this dialog's own
   // "Show Output" button points at.
-  void offerModifiedRefusal(scopes, scope, 'install', { message: result.message }).catch((e) =>
-    output.appendLine(`install refusal notice failed: ${String(e)}`),
-  );
+  void offerModifiedRefusal(scopes, scope, 'install', { message: result.message }).catch((e) => {
+    output.appendLine(`install refusal notice failed: ${String(e)}`);
+    notifyError('Grimoire: the install refusal notice failed. See the output for details.', {
+      actions: [
+        { label: 'Show Output', run: () => vscode.commands.executeCommand('grimoire.showOutput') },
+      ],
+    });
+  });
   return true;
 }

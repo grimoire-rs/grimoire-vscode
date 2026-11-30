@@ -93,15 +93,22 @@ export interface GrimoireApi {
 export interface RefreshOptions {
   refresh?: boolean;
   check?: boolean;
+  /** A user started this round (the refresh command, the manual update check):
+   *  its failure is toasted, not just logged. Background rounds never carry it. */
+  notify?: true;
 }
 
 /** Union of two queued requests: a flag asked for by ANY coalesced caller must
  *  survive, or the explicit refresh a user clicked could be served by a cheap
  *  watcher-driven one that happened to be queued alongside it. */
-function mergeRefreshOptions(a: RefreshOptions | undefined, b: RefreshOptions): RefreshOptions {
+export function mergeRefreshOptions(
+  a: RefreshOptions | undefined,
+  b: RefreshOptions,
+): RefreshOptions {
   return {
     refresh: a?.refresh === true || b.refresh === true,
     check: a?.check === true || b.check === true,
+    ...(a?.notify === true || b.notify === true ? { notify: true as const } : {}),
   };
 }
 
@@ -216,6 +223,17 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             output.appendLine(`refresh failed: ${message}`);
+            if (next.notify) {
+              // The drain still resolves, so VS Code shows no second error.
+              notifyError('Grimoire: refresh failed. See the output for details.', {
+                actions: [
+                  {
+                    label: 'Show Output',
+                    run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+                  },
+                ],
+              });
+            }
           }
         }
       } finally {
@@ -569,9 +587,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
   const hookPrompter = new HookPrompter(scopes, context.workspaceState, output, refreshAll);
 
   const checkScheduler = new CheckScheduler(
-    async () => {
+    async (notify) => {
       try {
-        await refreshAll({ check: true });
+        await refreshAll(notify ? { check: true, notify: true } : { check: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         output.appendLine(`artifact update check failed: ${message}`);
@@ -737,7 +755,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     ),
     // The explicit user refresh is the one path that busts grim's on-disk
     // catalog cache; watcher/config/post-action refreshes stay cheap.
-    vscode.commands.registerCommand('grimoire.refresh', () => refreshAll({ refresh: true })),
+    vscode.commands.registerCommand('grimoire.refresh', () =>
+      refreshAll({ refresh: true, notify: true }),
+    ),
     // Network-verified update/deprecation check (`grim status --check`), on
     // explicit request only — plain refreshes stay offline and cheap.
     vscode.commands.registerCommand('grimoire.checkArtifactUpdates', () => checkNow()),

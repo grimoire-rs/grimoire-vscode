@@ -44,7 +44,7 @@ import type {
   SettingsState,
   SettingsToHost,
 } from '../webview/protocol';
-import { notifyError, reportGrimFailure } from '../notify';
+import { guardHandler, notifyError, reportGrimFailure } from '../notify';
 import { webviewHtml } from './html';
 
 export const SETTINGS_VIEW_TYPE = 'grimoire.settings';
@@ -145,7 +145,7 @@ export class SettingsManager {
       }
     });
     panel.webview.onDidReceiveMessage((message: SettingsToHost) => {
-      void this.onMessage(panel, message);
+      guardHandler(this.output, 'settings action', () => this.onMessage(panel, message));
     });
     const projectOpen = this.scopes.projectFolder() !== undefined;
     // No SSR skeleton for this bundle — sidebar-style empty body;

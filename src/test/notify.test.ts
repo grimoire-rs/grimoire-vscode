@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { GrimResult } from '../grim';
 import {
   _statusState,
+  guardHandler,
   notifyError,
   onBusyChange,
   reportGrimFailure,
@@ -331,6 +332,91 @@ suite('notify', () => {
           assert.strictEqual(notifyError(seen.messages[0], { dedupe: true }), false);
         },
       );
+    });
+
+    suite('guardHandler', () => {
+      const failures: [string, () => unknown][] = [
+        [
+          'sync throw',
+          () => {
+            throw new Error('boom');
+          },
+        ],
+        ['rejected promise', () => Promise.reject(new Error('boom'))],
+      ];
+
+      for (const [name, run] of failures) {
+        test(`${name}: one toast with Show Output, one output line, no unhandled rejection`, async () => {
+          const fired: unknown[] = [];
+          const listener = (reason: unknown): void => {
+            fired.push(reason);
+          };
+          process.on('unhandledRejection', listener);
+          try {
+            await withStubs(
+              () => undefined,
+              async (seen) => {
+                const lines: string[] = [];
+                guardHandler(fakeOutput(lines), 'sidebar action', run);
+                await sleep(20);
+                assert.deepStrictEqual(seen.items, [['Show Output']]);
+                assert.strictEqual(lines.length, 1);
+                assert.ok(lines[0]?.startsWith('error: sidebar action: '), lines[0]);
+                assert.deepStrictEqual(fired, []);
+              },
+            );
+          } finally {
+            process.off('unhandledRejection', listener);
+          }
+        });
+      }
+
+      test('a handler that succeeds shows nothing and logs nothing', async () => {
+        await withStubs(
+          () => undefined,
+          async (seen) => {
+            const lines: string[] = [];
+            guardHandler(fakeOutput(lines), 'details action', () => Promise.resolve());
+            guardHandler(fakeOutput(lines), 'details action', () => 1);
+            await sleep(20);
+            assert.deepStrictEqual(seen.messages, []);
+            assert.deepStrictEqual(lines, []);
+          },
+        );
+      });
+
+      test('the toast never carries the exception text, the output does', async () => {
+        await withStubs(
+          () => undefined,
+          async (seen) => {
+            const lines: string[] = [];
+            guardHandler(fakeOutput(lines), 'settings action', () => {
+              throw new Error('[x](command:evil)');
+            });
+            assert.strictEqual(seen.messages.length, 1);
+            assert.ok(!(seen.messages[0] ?? '').includes('evil'), seen.messages[0]);
+            assert.ok(!(seen.messages[0] ?? '').includes(']('), seen.messages[0]);
+            assert.strictEqual(
+              seen.messages[0],
+              'Grimoire: settings action failed. See the output for details.',
+            );
+            assert.ok((lines[0] ?? '').includes('[x](command:evil)'), lines[0]);
+          },
+        );
+      });
+
+      test('Show Output runs grimoire.showOutput', async () => {
+        await withStubs(
+          (items) => items[0],
+          async (seen) => {
+            guardHandler(fakeOutput([]), 'sidebar action', () => {
+              throw new Error('x');
+            });
+            await sleep(20);
+            assert.deepStrictEqual(seen.commands, ['grimoire.showOutput']);
+          },
+        );
+      });
     });
 
     test('a message with a command link is neutralised in the toast', async () => {

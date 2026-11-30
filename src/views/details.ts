@@ -67,7 +67,7 @@ import { supportsPaging, supportsRating } from '../installer';
 import { castVote, confirmVote, refineVoteState, type VoteDeps } from './vote';
 import { offerRatingCredential } from './ratingAuth';
 import type { SecretReader, SecretWriter } from '../auth';
-import { notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
+import { guardHandler, notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
 import { esc, renderDetails } from '../webview/render';
 import { render } from '@lit-labs/ssr';
 import { collectResultSync } from '@lit-labs/ssr/lib/render-result.js';
@@ -451,7 +451,7 @@ export class DetailsManager implements vscode.WebviewPanelSerializer {
     panel.webview.onDidReceiveMessage((message: DetailsToHost) => {
       const current = this.repoOf(panel);
       if (current) {
-        void this.onMessage(current, panel, message);
+        guardHandler(this.output, 'details action', () => this.onMessage(current, panel, message));
       }
     });
     const cached = await this.cache.load(repo).catch(() => null);

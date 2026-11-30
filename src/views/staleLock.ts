@@ -15,7 +15,7 @@ import {
   type GrimResult,
   type Scope,
 } from '../grim';
-import { reportGrimFailure, runWithStatusProgress } from '../notify';
+import { notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
 import type { ScopeService } from '../scopes';
 import { offerRefusedRetry } from './forceRetry';
 import { offerModifiedRefusal } from './updateRefusal';
@@ -98,9 +98,17 @@ export async function offerFullUpdate(
       );
       // Caught, not bare `void`: nothing awaits it, and a button clicked after a
       // reload rejects, as offerInstallRefusal's does.
-      void offerModifiedRefusal(scopes, scope, 'update', { refused }).catch((e) =>
-        output.appendLine(`update refusal notice failed: ${String(e)}`),
-      );
+      void offerModifiedRefusal(scopes, scope, 'update', { refused }).catch((e) => {
+        output.appendLine(`update refusal notice failed: ${String(e)}`);
+        notifyError('Grimoire: the update refusal notice failed. See the output for details.', {
+          actions: [
+            {
+              label: 'Show Output',
+              run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+            },
+          ],
+        });
+      });
     }
   }
   await onDone();
@@ -149,6 +157,13 @@ export function offerLock(
     });
     await onDone();
   };
-  run().catch((e) => output.appendLine(`lock offer failed: ${String(e)}`));
+  run().catch((e) => {
+    output.appendLine(`lock offer failed: ${String(e)}`);
+    notifyError('Grimoire: locking failed. See the output for details.', {
+      actions: [
+        { label: 'Show Output', run: () => vscode.commands.executeCommand('grimoire.showOutput') },
+      ],
+    });
+  });
   return true;
 }

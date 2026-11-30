@@ -22,8 +22,10 @@ export class CheckScheduler {
   private disposed = false;
 
   constructor(
-    /** Runs one checked round. Never rejects into the timer — the caller logs. */
-    private readonly run: () => Promise<void>,
+    /** Runs one checked round. Never rejects into the timer — the caller logs.
+     *  `notify` is true only for the explicit {@link now} request, so its
+     *  failure can be shown; timer-driven rounds get no argument. */
+    private readonly run: (notify?: true) => Promise<void>,
     private readonly delayMs: number = CHECK_DEBOUNCE_MS,
     /** A no-op while this returns false (grimoire.checkArtifactUpdates, trust). */
     private readonly enabled: () => boolean = () => true,
@@ -53,7 +55,7 @@ export class CheckScheduler {
   async now(): Promise<void> {
     this.clear();
     if (!this.disposed) {
-      await this.run();
+      await this.run(true);
     }
   }
 

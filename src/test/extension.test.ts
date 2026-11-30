@@ -22,7 +22,7 @@ import type {
   RevalidateState,
   SidebarState,
 } from '../webview/protocol';
-import { type GrimoireApi } from '../extension';
+import { mergeRefreshOptions, type GrimoireApi } from '../extension';
 import { offerInstallRefusal, offerModifiedRefusal } from '../views/updateRefusal';
 import {
   addArgs,
@@ -723,6 +723,46 @@ suite('extension integration', () => {
 
   // Options are unioned across coalesced callers: the daily `check: true`
   // refresh must not be served by a cheap watcher refresh that queued with it.
+  test('mergeRefreshOptions: notify survives a merge with a background request, either order', () => {
+    assert.strictEqual(mergeRefreshOptions({}, {}).notify, undefined, 'background + background');
+    assert.strictEqual(
+      mergeRefreshOptions({}, { notify: true }).notify,
+      true,
+      'background + notify',
+    );
+    assert.strictEqual(
+      mergeRefreshOptions({ notify: true }, {}).notify,
+      true,
+      'notify + background',
+    );
+    assert.strictEqual(mergeRefreshOptions(undefined, {}).notify, undefined, 'first request');
+  });
+
+  test('a failing user refresh toasts once and resolves; a background round stays silent', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const errors = captureErrors();
+    const original = api.scopes.cachedSnapshot;
+    // allSettled swallows a participant, so a throw after it is what reaches
+    // the drain's own catch.
+    api.scopes.cachedSnapshot = () => {
+      throw new Error('snapshot blew up');
+    };
+    const refreshFailed = (): string[][] =>
+      errors.calls.filter((c) => (c[0] ?? '').includes('refresh failed'));
+    try {
+      await vscode.commands.executeCommand('grimoire.refresh');
+      assert.deepStrictEqual(refreshFailed(), [
+        ['Grimoire: refresh failed. See the output for details.', 'Show Output'],
+      ]);
+      await api.refresh();
+      assert.strictEqual(refreshFailed().length, 1, 'a background-only round stays silent');
+    } finally {
+      api.scopes.cachedSnapshot = original;
+      errors.restore();
+    }
+  });
+
   test('a plain refresh coalescing with a checked one still runs status --check', async function () {
     this.timeout(15000);
     const api = await activateExtension();
@@ -3242,6 +3282,7 @@ suite('extension integration', () => {
     this.timeout(15000);
     const api = await activateExtension();
     const toasts = stubGateToasts();
+    const errors = captureErrors();
     const rows = [gateRow('hook', 'guard', 'workspace-not-consented')];
     canned(stub, 'status', { checked: false });
     fs.rmSync(stub.argvLog, { force: true });
@@ -3261,12 +3302,18 @@ suite('extension integration', () => {
         lines.some((l) => l.includes('grim status did not report its rows')),
         lines.join('\n'),
       );
+      // Show Output only: a consent prompt never offers to re-run the allow.
+      assert.deepStrictEqual(
+        errors.calls.map((c) => c.slice(1)),
+        [['Show Output']],
+      );
       const again = prompter.offer(projectOf(rows));
       assert.strictEqual(toasts.messages.length, 2, 'nothing was consented, so it asks again');
       toasts.answer(undefined);
       await again;
     } finally {
       await toasts.restore();
+      errors.restore();
       canned(stub, 'status', { items: [] });
     }
   });
