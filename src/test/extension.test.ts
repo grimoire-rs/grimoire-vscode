@@ -22,7 +22,7 @@ import type {
   RevalidateState,
   SidebarState,
 } from '../webview/protocol';
-import { type GrimoireApi } from '../extension';
+import { mergeRefreshOptions, type GrimoireApi } from '../extension';
 import { offerInstallRefusal, offerModifiedRefusal } from '../views/updateRefusal';
 import {
   addArgs,
@@ -416,7 +416,10 @@ function fakeView(): {
   states: SidebarState[];
   /** Every message posted, state or not, in order. */
   posted: HostToSidebar[];
+  /** The `onDidReceiveMessage` listeners the provider registered. */
+  listeners: Array<(message: unknown) => unknown>;
 } {
+  const listeners: Array<(message: unknown) => unknown> = [];
   const states: SidebarState[] = [];
   const posted: HostToSidebar[] = [];
   const view = {
@@ -426,7 +429,10 @@ function fakeView(): {
       html: '',
       cspSource: 'vscode-resource:',
       asWebviewUri: (uri: vscode.Uri) => uri,
-      onDidReceiveMessage: () => ({ dispose() {} }),
+      onDidReceiveMessage: (listener: (message: unknown) => unknown) => {
+        listeners.push(listener);
+        return { dispose() {} };
+      },
       postMessage: (message: HostToSidebar) => {
         // Serialized at the call, as VS Code does: the host keeps growing the
         // arrays a state post referenced.
@@ -439,7 +445,7 @@ function fakeView(): {
       },
     },
   } as unknown as vscode.WebviewView;
-  return { view, states, posted };
+  return { view, states, posted, listeners };
 }
 
 /** Minimal OutputChannel double that captures appendLine calls. */
@@ -723,6 +729,46 @@ suite('extension integration', () => {
 
   // Options are unioned across coalesced callers: the daily `check: true`
   // refresh must not be served by a cheap watcher refresh that queued with it.
+  test('mergeRefreshOptions: notify survives a merge with a background request, either order', () => {
+    assert.strictEqual(mergeRefreshOptions({}, {}).notify, undefined, 'background + background');
+    assert.strictEqual(
+      mergeRefreshOptions({}, { notify: true }).notify,
+      true,
+      'background + notify',
+    );
+    assert.strictEqual(
+      mergeRefreshOptions({ notify: true }, {}).notify,
+      true,
+      'notify + background',
+    );
+    assert.strictEqual(mergeRefreshOptions(undefined, {}).notify, undefined, 'first request');
+  });
+
+  test('a failing user refresh toasts once and resolves; a background round stays silent', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const errors = captureErrors();
+    const original = api.scopes.cachedSnapshot;
+    // allSettled swallows a participant, so a throw after it is what reaches
+    // the drain's own catch.
+    api.scopes.cachedSnapshot = () => {
+      throw new Error('snapshot blew up');
+    };
+    const refreshFailed = (): string[][] =>
+      errors.calls.filter((c) => (c[0] ?? '').includes('refresh failed'));
+    try {
+      await vscode.commands.executeCommand('grimoire.refresh');
+      assert.deepStrictEqual(refreshFailed(), [
+        ['Grimoire: refresh failed. See the output for details.', 'Retry', 'Show Output'],
+      ]);
+      await api.refresh();
+      assert.strictEqual(refreshFailed().length, 1, 'a background-only round stays silent');
+    } finally {
+      api.scopes.cachedSnapshot = original;
+      errors.restore();
+    }
+  });
+
   test('a plain refresh coalescing with a checked one still runs status --check', async function () {
     this.timeout(15000);
     const api = await activateExtension();
@@ -2352,6 +2398,9 @@ suite('extension integration', () => {
     try {
       await api.providers.sidebar.handleMessage({ type: 'complete-install', scope: 'global' });
       await waitFor(() => argvLines(stub).filter((l) => l.startsWith('install')).length >= 2);
+      // The re-run fails too (install stays canned): take its toast here, or it
+      // lands in the next test's stub as that test's first toast.
+      await waitFor(() => offered.length >= 2);
     } finally {
       window.showErrorMessage = originalError;
       uncan(stub, 'install');
@@ -2368,6 +2417,491 @@ suite('extension integration', () => {
       'lock and retry stay in scope',
     );
     assert.deepStrictEqual(offered[0], ['Run grim lock'], 'the toast carries the button');
+  });
+
+  /** Records every error toast with its buttons and answers each one with
+   *  `answer(n)`, `n` counting from 0 — so a test can click a button on the first
+   *  toast and let the failure it causes pass unanswered. */
+  function stubErrorToasts(answer: (n: number) => string | undefined): {
+    toasts: { message: string; items: string[] }[];
+    restore: () => void;
+  } {
+    const window = vscode.window as unknown as { showErrorMessage: unknown };
+    const original = window.showErrorMessage;
+    const toasts: { message: string; items: string[] }[] = [];
+    window.showErrorMessage = async (message: string, ...items: string[]) => {
+      toasts.push({ message, items });
+      return answer(toasts.length - 1);
+    };
+    return { toasts, restore: () => (window.showErrorMessage = original) };
+  }
+
+  const INSTALL_MSG = {
+    type: 'install' as const,
+    ref: 'ghcr.io/grimoire-rs/skills/grim-usage',
+    scope: 'global' as const,
+  };
+
+  test('a retryable install failure offers Retry and Show Output; Retry re-runs the same argv', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'add', { error: { code: 'unavailable', exit: 69, message: 'registry down' } });
+    const errors = stubErrorToasts((n) => (n === 0 ? 'Retry' : undefined));
+    fs.rmSync(stub.argvLog, { force: true });
+    try {
+      await api.providers.sidebar.handleMessage(INSTALL_MSG);
+      await waitFor(() => argvLines(stub).filter((l) => l.startsWith('add')).length >= 2);
+      await waitFor(() => errors.toasts.length >= 2);
+    } finally {
+      errors.restore();
+      restoreAddUninstall();
+    }
+    assert.deepStrictEqual(errors.toasts[0]?.items, ['Retry', 'Show Output']);
+    const adds = argvLines(stub).filter((l) => l.startsWith('add'));
+    assert.strictEqual(adds.length, 2, `one retry: ${adds.join(' | ')}`);
+    assert.strictEqual(adds[1], adds[0], 'the same argv, scope included');
+  });
+
+  test('a dismissed install failure toast runs no second grim call', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'add', { error: { code: 'unavailable', exit: 69, message: 'registry down' } });
+    const errors = stubErrorToasts(() => undefined);
+    fs.rmSync(stub.argvLog, { force: true });
+    try {
+      await api.providers.sidebar.handleMessage(INSTALL_MSG);
+      await waitFor(() => errors.toasts.length >= 1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    } finally {
+      errors.restore();
+      restoreAddUninstall();
+    }
+    assert.strictEqual(argvLines(stub).filter((l) => l.startsWith('add')).length, 1);
+  });
+
+  test('a no-config failure at a migrated site offers Initialize Project, then Show Output', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'add', {
+      error: { code: 'not-found', exit: 79, message: 'no grimoire.toml', reason: 'no-config' },
+    });
+    const errors = stubErrorToasts(() => undefined);
+    try {
+      await api.providers.sidebar.handleMessage(INSTALL_MSG);
+      await waitFor(() => errors.toasts.length >= 1);
+    } finally {
+      errors.restore();
+      restoreAddUninstall();
+    }
+    assert.deepStrictEqual(errors.toasts[0]?.items, ['Initialize Project', 'Show Output']);
+  });
+
+  test('a forceable install refusal keeps the Overwrite flow, and its failed retry never offers Retry', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'add', {
+      error: {
+        code: 'data',
+        exit: 65,
+        message: 'installed artifact was modified locally',
+        reason: 'modified',
+        forceable: true,
+      },
+    });
+    // The forced retry itself fails with a failure that would otherwise be retryable.
+    canned(stub, 'add-force', {
+      error: { code: 'unavailable', exit: 69, message: 'registry down' },
+    });
+    const dialogs = stubForceDialogs('Overwrite');
+    fs.rmSync(stub.argvLog, { force: true });
+    try {
+      await api.providers.sidebar.handleMessage(INSTALL_MSG);
+      await waitFor(() => dialogs.errorCalls.length >= 1);
+    } finally {
+      dialogs.restore();
+      fs.rmSync(path.join(stub.dir, 'add-force.json'), { force: true });
+      restoreAddUninstall();
+    }
+    assert.strictEqual(dialogs.warningCalls.length, 1, 'the Overwrite confirm was shown');
+    assert.ok(
+      argvLines(stub).some((l) => l.startsWith('add') && l.includes('--force')),
+      'the forced retry ran',
+    );
+    assert.strictEqual(dialogs.errorCalls.length, 1, 'only the failed force retry toasts');
+    assert.ok(
+      !dialogs.errorCalls[0]?.items.includes('Retry'),
+      `no Retry on the forced retry's failure: ${dialogs.errorCalls[0]?.items.join(' | ')}`,
+    );
+  });
+
+  test('a catalog-error burst shows one toast with Retry and Show Output', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const { view } = fakeView();
+    api.providers.sidebar.resolveWebviewView(view);
+    // Unique, so an identical message from an earlier test inside the dedupe
+    // window cannot swallow the first toast.
+    const unique = `catalog down ${Date.now()}`;
+    canned(stub, 'search', { error: { code: 'unavailable', exit: 69, message: unique } });
+    const errors = stubErrorToasts(() => undefined);
+    try {
+      await api.providers.sidebar.refresh();
+      await api.providers.sidebar.refresh();
+    } finally {
+      errors.restore();
+      canned(stub, 'search', { items: [] });
+    }
+    const mine = errors.toasts.filter((t) => t.message.includes(unique));
+    assert.strictEqual(mine.length, 1, `deduped to one toast: ${JSON.stringify(errors.toasts)}`);
+    assert.deepStrictEqual(mine[0]?.items, ['Retry', 'Show Output']);
+  });
+
+  test('a user refresh with failing participants toasts once; a background round stays silent', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const p = api.providers as unknown as {
+      sidebar: { refresh: unknown };
+      details: { refreshOpenPanels: unknown };
+    };
+    const origSidebar = p.sidebar.refresh;
+    const origDetails = p.details.refreshOpenPanels;
+    p.sidebar.refresh = async () => {
+      throw new Error('sidebar down');
+    };
+    p.details.refreshOpenPanels = async () => {
+      throw new Error('details down');
+    };
+    const errors = stubErrorToasts(() => undefined);
+    const refreshFailed = (): { message: string; items: string[] }[] =>
+      errors.toasts.filter((t) => t.message.includes('refresh failed'));
+    try {
+      await vscode.commands.executeCommand('grimoire.refresh');
+      assert.strictEqual(refreshFailed().length, 1, 'one toast for the round, not one per failure');
+      assert.deepStrictEqual(refreshFailed()[0]?.items, ['Retry', 'Show Output']);
+      await api.refresh();
+      assert.strictEqual(refreshFailed().length, 1, 'a background round stays silent');
+    } finally {
+      p.sidebar.refresh = origSidebar;
+      p.details.refreshOpenPanels = origDetails;
+      errors.restore();
+    }
+  });
+
+  test('Retry on a refresh-failed toast runs grimoire.refresh', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const p = api.providers as unknown as { sidebar: { refresh: unknown } };
+    const orig = p.sidebar.refresh;
+    let rounds = 0;
+    p.sidebar.refresh = async () => {
+      rounds++;
+      throw new Error('sidebar down');
+    };
+    const errors = stubErrorToasts((n) => (n === 0 ? 'Retry' : undefined));
+    try {
+      await vscode.commands.executeCommand('grimoire.refresh');
+      await waitFor(() => rounds >= 2);
+    } finally {
+      p.sidebar.refresh = orig;
+      errors.restore();
+    }
+    assert.strictEqual(rounds, 2, 'the click ran one more user refresh');
+  });
+
+  test('updateAll Retry reruns only the scope that failed', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'context', contextDoc({ config_exists: true }));
+    const scopes = api.scopes as unknown as {
+      run: (args: string[], scope: string) => Promise<unknown>;
+    };
+    const original = scopes.run;
+    const updates: string[] = [];
+    scopes.run = function (this: unknown, args: string[], scope: string) {
+      if (args[0] === 'update') {
+        updates.push(scope);
+        if (scope === 'global') {
+          return Promise.resolve({
+            ok: false,
+            kind: 'error',
+            code: 'unavailable',
+            exitCode: 69,
+            message: 'registry down',
+          });
+        }
+      }
+      return original.call(api.scopes, args, scope);
+    };
+    const errors = stubErrorToasts((n) => (n === 0 ? 'Retry' : undefined));
+    try {
+      await vscode.commands.executeCommand('grimoire.updateAll');
+      await waitFor(() => updates.length >= 3 && errors.toasts.length >= 2);
+    } finally {
+      scopes.run = original;
+      errors.restore();
+      canned(stub, 'context', contextDoc());
+    }
+    assert.deepStrictEqual(updates, ['project', 'global', 'global']);
+    assert.deepStrictEqual(errors.toasts[0]?.items, ['Retry', 'Show Output']);
+  });
+
+  test('a catalog error reaches the toast screened', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const { view } = fakeView();
+    api.providers.sidebar.resolveWebviewView(view);
+    const unique = `screened ${Date.now()}`;
+    canned(stub, 'search', {
+      error: {
+        code: 'unavailable',
+        exit: 69,
+        message: `${unique} [x](command:evil) \u202e end`,
+      },
+    });
+    const errors = stubErrorToasts(() => undefined);
+    try {
+      await api.providers.sidebar.refresh();
+    } finally {
+      errors.restore();
+      canned(stub, 'search', { items: [] });
+    }
+    const mine = errors.toasts.filter((t) => t.message.includes(unique));
+    assert.strictEqual(mine.length, 1, JSON.stringify(errors.toasts));
+    assert.ok(!mine[0]?.message.includes(']('), mine[0]?.message);
+    assert.ok(!mine[0]?.message.includes('\u202e'), 'control character screened');
+  });
+
+  test('details Retry re-runs the same add; with the panel disposed it runs nothing', async function () {
+    this.timeout(20000);
+    const api = await activateExtension();
+    const details = api.providers.details;
+    isolateCache(api);
+    canned(stub, 'describe', { error: { code: 'usage', exit: 64, message: 'no describe' } });
+    canned(stub, 'fetch', { error: { code: 'usage', exit: 64, message: 'no fetch' } });
+    canned(stub, 'add', { error: { code: 'unavailable', exit: 69, message: 'registry down' } });
+    const repo = 'ghcr.io/grimoire-rs/skills/retry-details';
+    details.open(repo);
+    const panel = (details as unknown as { panels: Map<string, vscode.WebviewPanel> }).panels.get(
+      repo,
+    );
+    assert.ok(panel, 'the details panel is tracked');
+    const fired: unknown[] = [];
+    const listener = (reason: unknown): void => {
+      fired.push(reason);
+    };
+    process.on('unhandledRejection', listener);
+    const window = vscode.window as unknown as { showErrorMessage: unknown };
+    const original = window.showErrorMessage;
+    const adds = (): string[] => argvLines(stub).filter((l) => l.startsWith('add'));
+    try {
+      fs.rmSync(stub.argvLog, { force: true });
+      const errors = stubErrorToasts((n) => (n === 0 ? 'Retry' : undefined));
+      await details.onMessage(repo, panel, { type: 'install', scope: 'global' });
+      await waitFor(() => adds().length >= 2);
+      assert.strictEqual(adds()[1], adds()[0], 'the retry runs the same argv');
+      errors.restore();
+
+      // Second round: the click lands after the panel is gone.
+      let release: ((choice: string | undefined) => void) | undefined;
+      let shown = 0;
+      window.showErrorMessage = () => {
+        shown++;
+        return new Promise<string | undefined>((resolve) => {
+          release = resolve;
+        });
+      };
+      fs.rmSync(stub.argvLog, { force: true });
+      await details.onMessage(repo, panel, { type: 'install', scope: 'global' });
+      await waitFor(() => shown >= 1);
+      panel.dispose();
+      release?.('Retry');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.strictEqual(adds().length, 1, 'no grim call after the panel was disposed');
+      assert.deepStrictEqual(fired, []);
+    } finally {
+      process.off('unhandledRejection', listener);
+      window.showErrorMessage = original;
+      uncan(stub, 'describe', 'fetch');
+      restoreAddUninstall();
+    }
+  });
+
+  test('sidebar Retry resumes at the failing step: init is not repeated', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'init', { path: '/tmp/grimoire.toml', scope: 'project', status: 'created' });
+    canned(stub, 'add', { error: { code: 'unavailable', exit: 69, message: 'registry down' } });
+    const errors = stubErrorToasts((n) => (n === 0 ? 'Retry' : undefined));
+    fs.rmSync(stub.argvLog, { force: true });
+    try {
+      await api.providers.sidebar.handleMessage({
+        type: 'install',
+        ref: 'ghcr.io/grimoire-rs/skills/grim-usage',
+        scope: 'project',
+      });
+      await waitFor(() => argvLines(stub).filter((l) => l.startsWith('add')).length >= 2);
+    } finally {
+      errors.restore();
+      restoreAddUninstall();
+    }
+    const steps = argvLines(stub)
+      .map((l) => l.split(' ')[0])
+      .filter((c) => c === 'init' || c === 'add');
+    assert.deepStrictEqual(steps, ['init', 'add', 'add']);
+  });
+
+  test('a throwing sidebar message handler toasts once and leaves no unhandled rejection', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const { view, listeners } = fakeView();
+    api.providers.sidebar.resolveWebviewView(view);
+    const sidebar = api.providers.sidebar as unknown as { handleMessage: unknown };
+    const fired: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      fired.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    sidebar.handleMessage = () => {
+      throw new Error('handler blew up');
+    };
+    const errors = stubErrorToasts(() => undefined);
+    try {
+      assert.ok(listeners[0], 'the provider registered a message listener');
+      listeners[0]({ type: 'refresh' });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      delete (sidebar as { handleMessage?: unknown }).handleMessage;
+      errors.restore();
+      process.off('unhandledRejection', onRejection);
+    }
+    const mine = errors.toasts.filter((t) => t.message.includes('sidebar action failed'));
+    assert.strictEqual(mine.length, 1, JSON.stringify(errors.toasts));
+    assert.deepStrictEqual(fired, []);
+  });
+
+  test('pickVersion wiring: a no-lock failure offers Run grim lock, not a plain toast', async function () {
+    this.timeout(20000);
+    const api = await activateExtension();
+    canned(stub, 'describe', {
+      ref: 'ghcr.io/grimoire-rs/skills/grim-usage:latest',
+      digest: 'sha256:1',
+      kind: 'skill',
+      name: 'grim-usage',
+      title: null,
+      description: null,
+      summary: null,
+      version: '1.5.0',
+      license: null,
+      repository: null,
+      revision: null,
+      created: null,
+      keywords: null,
+      deprecated: null,
+      replaced_by: null,
+      tags: ['1.5.0', '1.4.2'],
+      annotations: {},
+    });
+    canned(stub, 'add', {
+      error: { code: 'not-found', exit: 79, message: 'no grimoire.lock found', reason: 'no-lock' },
+    });
+    const window = vscode.window as unknown as { showQuickPick: unknown };
+    const originalQuickPick = window.showQuickPick;
+    window.showQuickPick = async () => '1.4.2';
+    const errors = stubErrorToasts(() => undefined);
+    try {
+      await api.providers.sidebar.handleMessage({
+        type: 'pickVersion',
+        repo: 'ghcr.io/grimoire-rs/skills/grim-usage',
+      });
+      await waitFor(() => errors.toasts.length >= 1);
+    } finally {
+      window.showQuickPick = originalQuickPick;
+      errors.restore();
+      restoreAddUninstall();
+    }
+    assert.deepStrictEqual(errors.toasts[0]?.items, ['Run grim lock']);
+  });
+
+  test('a manual update check with a failing snapshot toasts refresh failed once', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const errors = captureErrors();
+    const original = api.scopes.cachedSnapshot;
+    api.scopes.cachedSnapshot = () => {
+      throw new Error('snapshot blew up');
+    };
+    try {
+      await vscode.commands.executeCommand('grimoire.checkArtifactUpdates');
+      await waitFor(() => errors.calls.some((c) => (c[0] ?? '').includes('refresh failed')));
+    } finally {
+      api.scopes.cachedSnapshot = original;
+      errors.restore();
+    }
+    assert.strictEqual(
+      errors.calls.filter((c) => (c[0] ?? '').includes('refresh failed')).length,
+      1,
+    );
+  });
+
+  test('a details cold-fetch error and the sidebar echo collapse into one toast; Retry runs grimoire.refresh', async function () {
+    this.timeout(20000);
+    const api = await activateExtension();
+    isolateCache(api);
+    const { view } = fakeView();
+    api.providers.sidebar.resolveWebviewView(view);
+    const unique = `cross-view down ${Date.now()}`;
+    const failure = { error: { code: 'unavailable', exit: 69, message: unique } };
+    canned(stub, 'describe', failure);
+    canned(stub, 'fetch', failure);
+    canned(stub, 'search', failure);
+    const cmds = vscode.commands as unknown as {
+      executeCommand: (command: string, ...rest: unknown[]) => unknown;
+    };
+    const originalCmd = cmds.executeCommand;
+    const ran: string[] = [];
+    cmds.executeCommand = (command, ...rest) => {
+      ran.push(command);
+      return originalCmd.call(vscode.commands, command, ...rest);
+    };
+    const errors = stubErrorToasts((n) => (n === 0 ? 'Retry' : undefined));
+    try {
+      const { panel } = fakePanel();
+      const repo = 'ghcr.io/grimoire-rs/skills/cross-view';
+      await api.providers.details.onMessage(repo, panel, { type: 'ready', repo });
+      await waitFor(() => errors.toasts.some((t) => t.message.includes(unique)));
+      await api.providers.sidebar.refresh();
+      await waitFor(() => ran.includes('grimoire.refresh'));
+    } finally {
+      cmds.executeCommand = originalCmd;
+      errors.restore();
+      uncan(stub, 'describe', 'fetch');
+      canned(stub, 'search', { items: [] });
+    }
+    const mine = errors.toasts.filter((t) => t.message.includes(unique));
+    assert.strictEqual(mine.length, 1, JSON.stringify(errors.toasts));
+    assert.deepStrictEqual(mine[0]?.items, ['Retry', 'Show Output']);
+  });
+
+  test('a failed Run grim lock never offers Retry', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    canned(stub, 'install', {
+      error: { code: 'not-found', exit: 79, message: 'no grimoire.lock found', reason: 'no-lock' },
+    });
+    canned(stub, 'lock', { error: { code: 'unavailable', exit: 69, message: 'lock down' } });
+    const errors = stubErrorToasts((n) => (n === 0 ? 'Run grim lock' : undefined));
+    try {
+      await api.providers.sidebar.handleMessage({ type: 'complete-install', scope: 'global' });
+      await waitFor(() => errors.toasts.length >= 2);
+    } finally {
+      errors.restore();
+      uncan(stub, 'install', 'lock');
+    }
+    assert.deepStrictEqual(errors.toasts[0]?.items, ['Run grim lock']);
+    assert.ok(
+      !errors.toasts[1]?.items.includes('Retry'),
+      `no Retry after the lock prompt: ${errors.toasts[1]?.items.join(' | ')}`,
+    );
   });
 
   test('update failure without a reason keeps the plain error toast, runs no full update', async function () {
@@ -3101,10 +3635,36 @@ suite('extension integration', () => {
     }
   });
 
+  test('gate prompts: a retryable status failure after the consent prompt offers Show Output only', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const toasts = stubGateToasts();
+    const errors = captureErrors();
+    const rows = [gateRow('hook', 'guard', 'workspace-not-consented')];
+    canned(stub, 'status', {
+      error: { code: 'network', exit: 75, message: 'registry unreachable' },
+    });
+    const prompter = new HookPrompter(api.scopes, memento(), recordingOutput([]), async () => {});
+    try {
+      const asked = prompter.offer(projectOf(rows));
+      toasts.answer('Allow');
+      await asked;
+      assert.deepStrictEqual(
+        errors.calls.map((c) => c.slice(1)),
+        [['Show Output']],
+      );
+    } finally {
+      await toasts.restore();
+      errors.restore();
+      canned(stub, 'status', { items: [] });
+    }
+  });
+
   test('gate prompts: a status without its rows under Allow records no consent, asks again later', async function () {
     this.timeout(15000);
     const api = await activateExtension();
     const toasts = stubGateToasts();
+    const errors = captureErrors();
     const rows = [gateRow('hook', 'guard', 'workspace-not-consented')];
     canned(stub, 'status', { checked: false });
     fs.rmSync(stub.argvLog, { force: true });
@@ -3124,12 +3684,18 @@ suite('extension integration', () => {
         lines.some((l) => l.includes('grim status did not report its rows')),
         lines.join('\n'),
       );
+      // Show Output only: a consent prompt never offers to re-run the allow.
+      assert.deepStrictEqual(
+        errors.calls.map((c) => c.slice(1)),
+        [['Show Output']],
+      );
       const again = prompter.offer(projectOf(rows));
       assert.strictEqual(toasts.messages.length, 2, 'nothing was consented, so it asks again');
       toasts.answer(undefined);
       await again;
     } finally {
       await toasts.restore();
+      errors.restore();
       canned(stub, 'status', { items: [] });
     }
   });
@@ -3157,6 +3723,38 @@ suite('extension integration', () => {
       assert.strictEqual(toasts.messages.length, 2, 'nothing was consented, so it asks again');
       toasts.answer(undefined);
       await again;
+    } finally {
+      await toasts.restore();
+      errors.restore();
+      canned(stub, 'status', { items: [] });
+      uncan(stub, 'hook');
+    }
+  });
+
+  test('gate prompts: a failure after Allow never offers Retry, even when grim calls it retryable', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const toasts = stubGateToasts();
+    const errors = captureErrors();
+    const rows = [gateRow('hook', 'guard', 'workspace-not-consented')];
+    canned(stub, 'status', { items: rows });
+    canned(stub, 'hook', {
+      error: { code: 'io', exit: 75, message: 'record locked', retryable: true },
+    });
+    fs.rmSync(stub.argvLog, { force: true });
+    const prompter = new HookPrompter(api.scopes, memento(), recordingOutput([]), async () => {});
+    try {
+      const asked = prompter.offer(projectOf(rows));
+      toasts.answer('Allow');
+      await asked;
+      assert.deepStrictEqual(gateSteps(), ['status', 'hook allow']);
+      const failure = errors.calls.find((c) => c[0]?.includes('record locked'));
+      assert.ok(failure, `the failure was reported: ${JSON.stringify(errors.calls)}`);
+      assert.ok(
+        !failure.includes('Retry'),
+        `no Retry after a consent step: ${failure.join(' | ')}`,
+      );
+      assert.ok(failure.includes('Show Output'));
     } finally {
       await toasts.restore();
       errors.restore();

@@ -76,6 +76,18 @@ suite('CheckScheduler', () => {
     scheduler.dispose();
   });
 
+  test('only the explicit now() asks its round to report a failure', async () => {
+    const seen: (true | undefined)[] = [];
+    const scheduler = new CheckScheduler(async (notify) => {
+      seen.push(notify);
+    }, WINDOW);
+    scheduler.request();
+    await past(WINDOW * 3);
+    await scheduler.now();
+    assert.deepStrictEqual(seen, [undefined, true]);
+    scheduler.dispose();
+  });
+
   test('dispose stops an armed round', async () => {
     const { scheduler, rounds } = make();
     scheduler.request();

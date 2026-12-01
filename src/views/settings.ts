@@ -44,10 +44,19 @@ import type {
   SettingsState,
   SettingsToHost,
 } from '../webview/protocol';
-import { notifyError } from '../notify';
+import { guardHandler, notifyError, reportGrimFailure } from '../notify';
 import { webviewHtml } from './html';
 
 export const SETTINGS_VIEW_TYPE = 'grimoire.settings';
+
+const SHOW_OUTPUT_ACTION = {
+  label: 'Show Output',
+  run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+};
+const INIT_PROJECT_ACTION = {
+  label: 'Initialize Project',
+  run: () => vscode.commands.executeCommand('grimoire.initProject'),
+};
 
 /** Lock-contention retry (grim exit 75): one retry after a short backoff, per
  *  the spec — a config write racing another grim process is expected to be
@@ -136,7 +145,7 @@ export class SettingsManager {
       }
     });
     panel.webview.onDidReceiveMessage((message: SettingsToHost) => {
-      void this.onMessage(panel, message);
+      guardHandler(this.output, 'settings action', () => this.onMessage(panel, message));
     });
     const projectOpen = this.scopes.projectFolder() !== undefined;
     // No SSR skeleton for this bundle — sidebar-style empty body;
@@ -541,7 +550,9 @@ export class SettingsManager {
       registryAddArgs(alias, locator, filters),
     ]);
     if (failure !== undefined) {
-      notifyError(`Grimoire: could not add registry ${alias}: ${failure}`);
+      notifyError(`Grimoire: could not add registry ${alias}: ${failure}`, {
+        actions: [SHOW_OUTPUT_ACTION],
+      });
       return;
     }
     void vscode.window.showInformationMessage(`Grimoire: added registry ${alias}`);
@@ -555,8 +566,13 @@ export class SettingsManager {
     await this.suspendWhile(async () => {
       const result = await this.scopes.run<ActionReport>(initArgs(), scope);
       if (!result.ok) {
-        const message = result.kind === 'not-found' ? 'grim executable not found' : result.message;
-        notifyError(`Grimoire: ${message}`);
+        reportGrimFailure(result, this.output, undefined, {
+          retry: () => {
+            // the captured panel may be gone by the time Retry is clicked
+            const live = this.disposedPanels.has(panel) ? this.panel : panel;
+            return live ? this.initScope(live, scope) : undefined;
+          },
+        });
       } else {
         void vscode.window.showInformationMessage(
           scope === 'project' ? 'Created grimoire.toml' : 'Created global grimoire.toml',
@@ -598,17 +614,20 @@ export class SettingsManager {
       // user-facing message should read exactly like the ordinary
       // "doesn't exist yet" case below, not grim's raw error text.
       if (scope === 'project' && isProjectNotDiscovered(ctx)) {
-        notifyError('Grimoire: grimoire.toml does not exist yet.');
+        notifyError('Grimoire: grimoire.toml does not exist yet.', {
+          actions: [INIT_PROJECT_ACTION],
+        });
         return;
       }
-      notifyError(
-        `Grimoire: ${ctx.kind === 'not-found' ? 'grim executable not found' : ctx.message}`,
-      );
+      reportGrimFailure(ctx, this.output, undefined, { retry: () => this.openConfigFile(scope) });
       return;
     }
     if (!ctx.value.config_exists) {
+      // `grimoire.initProject` creates the project file only; the global config
+      // has no command to offer.
       notifyError(
         `Grimoire: ${scope === 'project' ? 'grimoire.toml' : 'the global config'} does not exist yet.`,
+        scope === 'project' ? { actions: [INIT_PROJECT_ACTION] } : undefined,
       );
       return;
     }

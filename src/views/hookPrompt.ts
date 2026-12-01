@@ -25,7 +25,7 @@ import {
   promptNamesLine,
   type GatePrompt,
 } from '../gatePrompt';
-import { reportGrimFailure, runWithStatusProgress } from '../notify';
+import { notifyError, reportGrimFailure, runWithStatusProgress } from '../notify';
 import type { ScopeService, ScopeSnapshot } from '../scopes';
 import { offerLock } from './staleLock';
 
@@ -118,6 +118,16 @@ export class HookPrompter {
             'Grimoire: consent not recorded; grim status did not report its rows, ' +
               'so the prompt asks again.',
           );
+          // Show Output only: this follows a consent prompt, so no button may
+          // re-run `grim hook allow`.
+          notifyError('Grimoire: consent was not recorded. See the output for details.', {
+            actions: [
+              {
+                label: 'Show Output',
+                run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+              },
+            ],
+          });
           return;
         }
         unnamed = covered;
@@ -130,6 +140,8 @@ export class HookPrompter {
         if (!result.ok) {
           failed = true;
           if (!offerLock(result, args, 'project', this.scopes, this.output, this.onDone)) {
+            // Never pass `retry` here: it would re-run `grim hook allow` and grant
+            // consent again without the grim status re-check above.
             reportGrimFailure(result, this.output, `grim ${args[0]}`);
           }
           return;

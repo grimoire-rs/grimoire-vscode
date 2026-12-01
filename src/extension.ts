@@ -28,7 +28,13 @@ import {
   supportsRegistryEditing,
   updateDecision,
 } from './installer';
-import { initNotify, notifyError, onBusyChange, runWithStatusProgress } from './notify';
+import {
+  initNotify,
+  notifyError,
+  onBusyChange,
+  reportGrimFailure,
+  runWithStatusProgress,
+} from './notify';
 import { CheckScheduler, CHECK_DEBOUNCE_MS } from './checkScheduler';
 import { Prefetcher } from './prefetch';
 import { ScopeService, type CheckStore, type CheckedFields } from './scopes';
@@ -87,15 +93,22 @@ export interface GrimoireApi {
 export interface RefreshOptions {
   refresh?: boolean;
   check?: boolean;
+  /** A user started this round (the refresh command, the manual update check):
+   *  its failure is toasted, not just logged. Background rounds never carry it. */
+  notify?: true;
 }
 
 /** Union of two queued requests: a flag asked for by ANY coalesced caller must
  *  survive, or the explicit refresh a user clicked could be served by a cheap
  *  watcher-driven one that happened to be queued alongside it. */
-function mergeRefreshOptions(a: RefreshOptions | undefined, b: RefreshOptions): RefreshOptions {
+export function mergeRefreshOptions(
+  a: RefreshOptions | undefined,
+  b: RefreshOptions,
+): RefreshOptions {
   return {
     refresh: a?.refresh === true || b.refresh === true,
     check: a?.check === true || b.check === true,
+    ...(a?.notify === true || b.notify === true ? { notify: true as const } : {}),
   };
 }
 
@@ -136,7 +149,13 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
   scopes.logExecutable();
   const catalog = new CatalogService(scopes);
 
-  const runRefresh = async (options: RefreshOptions): Promise<void> => {
+  const refreshFailedActions = (): { label: string; run: () => unknown }[] => [
+    { label: 'Retry', run: () => vscode.commands.executeCommand('grimoire.refresh') },
+    { label: 'Show Output', run: () => vscode.commands.executeCommand('grimoire.showOutput') },
+  ];
+
+  // Resolves true when a participant failed; the drain below owns the one toast.
+  const runRefresh = async (options: RefreshOptions): Promise<boolean> => {
     // sidebar.refresh posts its loading state BEFORE taking the snapshot (the
     // slow part), so the webview's refreshing-footer timer starts at t=0; the
     // details panels take their own snapshots inside buildVM regardless.
@@ -146,6 +165,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     // others mid-round nor skip the self-heal below (an install's refresh that
     // arms the freshly-downloaded grim's watchers relies on it). Each rejection
     // is logged, never silently swallowed.
+    let failed = false;
     const results = await Promise.allSettled([
       sidebar.refresh(options),
       details.refreshOpenPanels(options),
@@ -156,6 +176,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
         const reason: unknown = result.reason;
         const message = reason instanceof Error ? reason.message : String(reason);
         output.appendLine(`refresh participant failed: ${message}`);
+        failed = true;
       }
     }
     // Self-heal the watchers. rebuildWatchers runs once at activation off a
@@ -177,6 +198,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     if (!options.check) {
       checkScheduler.request();
     }
+    return failed;
   };
 
   // Refreshes coalesce instead of piling up. A watcher event, a command, a
@@ -205,11 +227,21 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
           // and reject callers whose round never ran (grimoire.refresh hands
           // that promise to VS Code, which reports a command failure for a
           // refresh that did not happen).
+          // One toast per notify round, whichever path failed: a participant
+          // rejection or a throw after them.
+          let failed: boolean;
           try {
-            await runRefresh(next);
+            failed = await runRefresh(next);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             output.appendLine(`refresh failed: ${message}`);
+            failed = true;
+          }
+          if (failed && next.notify) {
+            // The drain still resolves, so VS Code shows no second error.
+            notifyError('Grimoire: refresh failed. See the output for details.', {
+              actions: refreshFailedActions(),
+            });
           }
         }
       } finally {
@@ -267,6 +299,15 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
       output.appendLine(`grim install failed: ${message}`);
       notifyError(
         `Installing grim failed: ${message}. See https://grimoire.rs for manual installation.`,
+        {
+          actions: [
+            { label: 'Retry', run: () => vscode.commands.executeCommand('grimoire.installGrim') },
+            {
+              label: 'Show Output',
+              run: () => vscode.commands.executeCommand('grimoire.showOutput'),
+            },
+          ],
+        },
       );
     }
   };
@@ -286,14 +327,17 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
       readConfig().defaultScope === 'project' && (await scopes.projectConfigured())
         ? 'project'
         : 'global';
-    await suspendWhile(async () => {
-      const result = await scopes.run<ActionReport>(addArgs(`${refRepo(ref)}:${tag}`), scope);
-      if (!result.ok) {
-        const message = result.kind === 'not-found' ? 'grim executable not found' : result.message;
-        notifyError(`Grimoire: ${message}`);
-      }
-      await refreshAll();
-    });
+    // Retry re-runs the pin with the tag and scope already chosen.
+    const attempt = (): Promise<void> =>
+      suspendWhile(async () => {
+        const args = addArgs(`${refRepo(ref)}:${tag}`);
+        const result = await scopes.run<ActionReport>(args, scope);
+        if (!result.ok && !offerLock(result, args, scope, scopes, output, refreshAll)) {
+          reportGrimFailure(result, output, undefined, { retry: attempt });
+        }
+        await refreshAll();
+      });
+    await attempt();
   };
 
   // Focuses the sidebar's Browse tab and seeds its search box — the shared
@@ -539,8 +583,7 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
    *  restrict any of this.) Reading trust once at activation would be both
    *  untestable and wrong: it can be granted mid-session, which is what
    *  onDidGrantWorkspaceTrust below re-runs a refresh for. */
-  const mayCheck = (): boolean =>
-    vscode.workspace.isTrusted && readConfig().checkArtifactUpdates;
+  const mayCheck = (): boolean => vscode.workspace.isTrusted && readConfig().checkArtifactUpdates;
 
   /** Every refresh asks for update verdicts; this collapses the asking. There
    *  is no daily throttle any more — `update_available` exists only in a
@@ -552,9 +595,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
   const hookPrompter = new HookPrompter(scopes, context.workspaceState, output, refreshAll);
 
   const checkScheduler = new CheckScheduler(
-    async () => {
+    async (notify) => {
       try {
-        await refreshAll({ check: true });
+        await refreshAll(notify ? { check: true, notify: true } : { check: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         output.appendLine(`artifact update check failed: ${message}`);
@@ -702,8 +745,12 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     vscode.commands.registerCommand('grimoire.showComfortableCards', () =>
       sidebar.viewAction('toggle-density'),
     ),
-    vscode.commands.registerCommand('grimoire.showTreeView', () => sidebar.viewAction('toggle-mode')),
-    vscode.commands.registerCommand('grimoire.showFlatList', () => sidebar.viewAction('toggle-mode')),
+    vscode.commands.registerCommand('grimoire.showTreeView', () =>
+      sidebar.viewAction('toggle-mode'),
+    ),
+    vscode.commands.registerCommand('grimoire.showFlatList', () =>
+      sidebar.viewAction('toggle-mode'),
+    ),
     vscode.commands.registerCommand('grimoire.groupArtifacts', () =>
       sidebar.viewAction('toggle-grouping'),
     ),
@@ -716,11 +763,16 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
     ),
     // The explicit user refresh is the one path that busts grim's on-disk
     // catalog cache; watcher/config/post-action refreshes stay cheap.
-    vscode.commands.registerCommand('grimoire.refresh', () => refreshAll({ refresh: true })),
+    vscode.commands.registerCommand('grimoire.refresh', () =>
+      refreshAll({ refresh: true, notify: true }),
+    ),
     // Network-verified update/deprecation check (`grim status --check`), on
     // explicit request only — plain refreshes stay offline and cheap.
     vscode.commands.registerCommand('grimoire.checkArtifactUpdates', () => checkNow()),
-    vscode.commands.registerCommand('grimoire.updateAll', async () => {
+    // A Retry reruns only the scope that failed (`only`), never one that
+    // already updated; a command argument other than a scope is ignored.
+    vscode.commands.registerCommand('grimoire.updateAll', async function updateAll(arg?: unknown) {
+      const only = arg === 'project' || arg === 'global' ? arg : undefined;
       // Refusals are COLLECTED here and shown after everything has settled.
       // A VS Code error notification carrying buttons does not auto-dismiss, so
       // awaiting one inside the wrappers below meant a project-scope refusal
@@ -754,7 +806,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
               if (offerLock(result, updateArgs(), scope, scopes, output, refreshAll)) {
                 return;
               }
-              notifyError(`Grimoire: grim update (${scope}): ${message}`);
+              reportGrimFailure(result, output, `grim update (${scope})`, {
+                retry: () => updateAll(scope),
+              });
               return;
             }
             // Boundary guard: an envelope that parses ok but whose `items` is
@@ -798,16 +852,18 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
               refusals.push(() => offerModifiedRefusal(scopes, scope, 'update', { refused }));
             }
           };
-          if (await scopes.projectConfigured()) {
+          if (only !== 'global' && (await scopes.projectConfigured())) {
             await handle(
               'project',
               await scopes.run<ItemsEnvelope<UpdateEntry>>(updateArgs(), 'project'),
             );
           }
-          await handle(
-            'global',
-            await scopes.run<ItemsEnvelope<UpdateEntry>>(updateArgs(), 'global'),
-          );
+          if (only !== 'project') {
+            await handle(
+              'global',
+              await scopes.run<ItemsEnvelope<UpdateEntry>>(updateArgs(), 'global'),
+            );
+          }
           // Reap only ever fires against an explicitly set `[options].clients`
           // (grim-side gate) — autodetect leaves both arrays empty on every
           // row, so this toast stays silent on the common path.
@@ -837,9 +893,9 @@ export function activate(context: vscode.ExtensionContext): GrimoireApi {
       suspendWhile(async () => {
         const result = await scopes.run<ActionReport>(initArgs(), 'project');
         if (!result.ok) {
-          const message =
-            result.kind === 'not-found' ? 'grim executable not found' : result.message;
-          notifyError(`Grimoire: ${message}`);
+          reportGrimFailure(result, output, undefined, {
+            retry: () => vscode.commands.executeCommand('grimoire.initProject'),
+          });
         } else {
           void vscode.window.showInformationMessage('Created grimoire.toml');
         }
