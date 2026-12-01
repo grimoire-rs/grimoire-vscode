@@ -2398,6 +2398,9 @@ suite('extension integration', () => {
     try {
       await api.providers.sidebar.handleMessage({ type: 'complete-install', scope: 'global' });
       await waitFor(() => argvLines(stub).filter((l) => l.startsWith('install')).length >= 2);
+      // The re-run fails too (install stays canned): take its toast here, or it
+      // lands in the next test's stub as that test's first toast.
+      await waitFor(() => offered.length >= 2);
     } finally {
       window.showErrorMessage = originalError;
       uncan(stub, 'install');
