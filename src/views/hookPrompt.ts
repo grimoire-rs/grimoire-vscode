@@ -8,7 +8,7 @@
 // the toast is not a "No". "Allow" first re-reads the status and, when Allow
 // would now cover a package the prompt did not name, or the status cannot be
 // read, records nothing and lets the consent gate be asked again. A failed
-// `grim hook allow` or install lets it be asked again too.
+// `grim consent allow` or install lets it be asked again too.
 import * as vscode from 'vscode';
 import {
   dialogText,
@@ -84,7 +84,7 @@ export class HookPrompter {
   /** Shows the toast and, on yes, runs its grim steps. False only for a
    *  dismissal or a "No"; any other answer needs a refresh. */
   private async ask(prompt: GatePrompt, shown: readonly StatusItem[]): Promise<boolean> {
-    const { message, yes, steps, title } = gatePromptText(prompt);
+    const { message, yes, title } = gatePromptText(prompt);
     const namesLine = promptNamesLine(prompt);
     if (namesLine !== undefined) {
       this.output.appendLine(namesLine);
@@ -99,11 +99,14 @@ export class HookPrompter {
     if (choice !== yes) {
       return false;
     }
+    // The toast can stay open while grim is upgraded, so the version is read
+    // only now that the user accepted.
+    const steps = gatePromptText(prompt, await this.scopes.grimVersion()).steps;
     let failed = false;
     let unnamed: string[] = [];
     await runWithStatusProgress(title, async () => {
       if (prompt.gate === 'consent') {
-        // The toast can stay open for a long time, and `grim hook allow`
+        // The toast can stay open for a long time, and `grim consent allow`
         // consents to whatever the lock pins when it runs.
         const now = await this.scopes.run<StatusEnvelope>(statusArgs(), 'project');
         if (!now.ok) {
@@ -119,7 +122,7 @@ export class HookPrompter {
               'so the prompt asks again.',
           );
           // Show Output only: this follows a consent prompt, so no button may
-          // re-run `grim hook allow`.
+          // re-run `grim consent allow`.
           notifyError('Grimoire: consent was not recorded. See the output for details.', {
             actions: [
               {
@@ -140,7 +143,7 @@ export class HookPrompter {
         if (!result.ok) {
           failed = true;
           if (!offerLock(result, args, 'project', this.scopes, this.output, this.onDone)) {
-            // Never pass `retry` here: it would re-run `grim hook allow` and grant
+            // Never pass `retry` here: it would re-run `grim consent allow` and grant
             // consent again without the grim status re-check above.
             reportGrimFailure(result, this.output, `grim ${args[0]}`);
           }

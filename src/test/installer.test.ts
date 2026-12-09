@@ -7,6 +7,7 @@ import {
   MINIMUM_GRIM_VERSION,
   PAGING_GRIM_VERSION,
   REGISTRY_EDIT_GRIM_VERSION,
+  CONSENT_GRIM_VERSION,
   RELEASE_PAGE,
   SKIP_VERSION,
   UPDATE_GRIM,
@@ -19,6 +20,7 @@ import {
   parseSha256,
   selectAsset,
   sha256Hex,
+  supportsConsentCommand,
   supportsPaging,
   supportsRegistryEditing,
   targetTriple,
@@ -189,6 +191,16 @@ suite('installer update check', () => {
       true,
       'MINIMUM_GRIM_VERSION must move past 0.10.0 for the forceable/anchor-escape contract',
     );
+  });
+
+  test('supportsConsentCommand gates on the release that renames hook allow', () => {
+    assert.strictEqual(supportsConsentCommand('0.17.1'), false);
+    assert.strictEqual(supportsConsentCommand(CONSENT_GRIM_VERSION), true);
+    assert.strictEqual(supportsConsentCommand('0.17.2'), true);
+    assert.strictEqual(supportsConsentCommand('0.18.0'), true);
+    assert.strictEqual(supportsConsentCommand('1.0.0'), true);
+    assert.strictEqual(supportsConsentCommand(''), false);
+    assert.strictEqual(supportsConsentCommand('garbage'), false);
   });
 
   test('supportsPaging gates on the release that adds search --limit/--offset', () => {

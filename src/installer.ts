@@ -68,6 +68,20 @@ export function supportsRating(version: string): boolean {
   return !isNewerVersion(RATING_GRIM_VERSION, version);
 }
 
+/** First grim that records workspace consent with `grim consent allow`.
+ *  0.17.1 is the last grim with `grim hook allow`; 0.17.2 is the smallest
+ *  number above it, so the gate holds whichever number the release takes. See
+ *  {@link supportsConsentCommand}. */
+export const CONSENT_GRIM_VERSION = '0.17.2';
+
+/** True when the resolved grim has `grim consent allow`. An older one rejects
+ *  `consent` as unknown (clap, exit 64) and a newer one rejects `hook allow`
+ *  as a tombstone (exit 64). Unparseable versions read as unsupported, same
+ *  reasoning as {@link grimTooOld}. Pure; exported for tests. */
+export function supportsConsentCommand(version: string): boolean {
+  return !isNewerVersion(CONSENT_GRIM_VERSION, version);
+}
+
 /** True when the resolved grim accepts `search --limit/--offset`. An older one
  *  rejects both as unknown (clap, exit 64) and would fail the whole Browse, so
  *  the catalog fetches unpaged instead. Unparseable versions read as

@@ -27,7 +27,7 @@ mod. grim's own list is `ArtifactKind::ALL`; its rule
 grim's `--format json` output, all through `src/grim.ts`: `search` (registry
 and index rows), `describe`, `fetch` (document, `--path` for logo, README and
 CHANGELOG), `status` (incl. `arming`, `serves`), the `add`/`install`/`update`
-report, `uninstall`/`remove`, `config set` (feature flags), `hook allow`
+report, `uninstall`/`remove`, `config set` (feature flags), `consent allow`
 (consent). Its own surfaces: browse and installed cards, the kind filter chips,
 the details view (header, rail, CONTENTS body), the gate prompts, and the
 declared tables read from `grimoire.toml`.

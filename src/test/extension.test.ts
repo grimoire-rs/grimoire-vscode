@@ -43,6 +43,7 @@ import { renderSidebarFooter } from '../webview/render';
 import { litString } from './litString';
 import {
   MINIMUM_GRIM_VERSION,
+  CONSENT_GRIM_VERSION,
   PAGING_GRIM_VERSION,
   RATING_GRIM_VERSION,
   REGISTRY_EDIT_GRIM_VERSION,
@@ -3536,7 +3537,7 @@ suite('extension integration', () => {
   /** The project-scope grim commands an answer ran, subcommand words only. */
   const gateSteps = (): string[] =>
     argvLines(stub)
-      .filter((l) => !l.includes('--global') && /^(status|hook|config|install)\b/.test(l))
+      .filter((l) => !l.includes('--global') && /^(status|hook|consent|config|install)\b/.test(l))
       .map((l) => (l.split(' -- ')[0] ?? l).replace(' --format json', ''));
 
   test('gate prompts: Allow re-reads the status, then records consent and installs', async function () {
@@ -3569,6 +3570,38 @@ suite('extension integration', () => {
     }
     assert.deepStrictEqual(gateSteps(), ['status', 'hook allow', 'install']);
     assert.strictEqual(refreshes, 1, 'the answer triggers one refresh');
+  });
+
+  test('gate prompts: Allow on grim 0.17.2 records consent with consent allow', async function () {
+    this.timeout(15000);
+    const api = await activateExtension();
+    const restoreVersion = await withGrimVersion(api, CONSENT_GRIM_VERSION);
+    const toasts = stubGateToasts();
+    const rows = [gateRow('hook', 'guard', 'workspace-not-consented')];
+    canned(stub, 'status', { items: rows });
+    canned(stub, 'consent', {
+      workspace: '/w',
+      action: 'consented',
+      hooks: ['hook:guard@ghcr.io/acme/guard'],
+      record: '/h/consent.json',
+    });
+    canned(stub, 'install', { items: [] });
+    fs.rmSync(stub.argvLog, { force: true });
+    const prompter = new HookPrompter(api.scopes, memento(), recordingOutput([]), async () => {});
+    try {
+      const asked = prompter.offer(projectOf(rows));
+      toasts.answer('Allow');
+      await asked;
+    } finally {
+      await toasts.restore();
+      canned(stub, 'status', { items: [] });
+      uncan(stub, 'consent', 'install');
+    }
+    try {
+      assert.deepStrictEqual(gateSteps(), ['status', 'consent allow', 'install']);
+    } finally {
+      await restoreVersion();
+    }
   });
 
   test('gate prompts: Allow asks again when the workspace declared a package meanwhile', async function () {

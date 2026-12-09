@@ -8,6 +8,7 @@
 // subcommands like `describe`.
 import { execFile } from 'child_process';
 
+import { supportsConsentCommand } from './installer';
 import { registryFieldKey, type RegistryFieldState } from './webview/protocol';
 
 export type Scope = 'project' | 'global';
@@ -1137,8 +1138,13 @@ export function lockArgs(): string[] {
 }
 
 /** Records this workspace's consent to arm the hooks it declares (project
- *  scope only — `--global` exits 64, global scope is always consented). */
-export function hookAllowArgs(): string[] {
+ *  scope only — `--global` exits 64, global scope is always consented).
+ *  `grimVersion` is the resolved grim's version; unknown reads as old. */
+export function consentAllowArgs(grimVersion: string | undefined): string[] {
+  if (supportsConsentCommand(grimVersion ?? '')) {
+    return ['consent', 'allow'];
+  }
+  // grim-polyfill<0.17.2: grim 0.17.1 and older record consent with `hook allow`; `consent` is an unknown subcommand there
   return ['hook', 'allow'];
 }
 
