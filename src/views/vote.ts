@@ -91,7 +91,10 @@ export async function castVote(
 ): Promise<VoteOutcome> {
   // 1. The handshake. Scope 'project' so the run inherits the workspace's own
   //    grim config — which is where a GHES host override lives.
-  const resolved = await deps.run<RateReport>(rateArgs(reference, { remove, dryRun: true }), 'project');
+  const resolved = await deps.run<RateReport>(
+    rateArgs(reference, { remove, dryRun: true }),
+    'project',
+  );
   if (!resolved.ok) {
     return {
       ok: false,

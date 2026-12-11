@@ -163,11 +163,21 @@ export function settingsGoldenCases(r: typeof render): GoldenCase[] {
   );
   add(
     'settings-ready-add-registry-open',
-    r.renderSettings(readyState, { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: null }),
+    r.renderSettings(readyState, {
+      ...CLOSED_ADD_REGISTRY,
+      open: true,
+      draft: EMPTY_REGISTRY_DRAFT,
+      helpOpen: null,
+    }),
   );
   add(
     'settings-ready-add-registry-help-open',
-    r.renderSettings(readyState, { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: 'index' }),
+    r.renderSettings(readyState, {
+      ...CLOSED_ADD_REGISTRY,
+      open: true,
+      draft: EMPTY_REGISTRY_DRAFT,
+      helpOpen: 'index',
+    }),
   );
   // grim-polyfill<0.13.0: the form with the version line in place of its
   // pattern repeaters, which is what an older grim gets. Delete with the gate.

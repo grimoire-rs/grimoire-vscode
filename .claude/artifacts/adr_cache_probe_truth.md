@@ -46,7 +46,7 @@ of the code does not agree with them about which artifact is the truth:
   this, it fires after every install, update, uninstall and complete-install.
 - `contentUnchanged` folds "no companion" and "the companion digest probe
   failed" into one null before comparing it to a cached null, so a failed probe
-  can *prove* freshness and re-stamp a 6 h TTL over content it never saw (H2).
+  can _prove_ freshness and re-stamp a 6 h TTL over content it never saw (H2).
 - `mergeEntry` merges unconditionally, so content a publisher deliberately
   deleted resurrects and is re-pinned under the new digest (H5).
 - `mergeEntry` takes `complete` and `artifactDigest` straight from `...fresh`,
@@ -86,9 +86,9 @@ user sees is the only comparison that answers the question the gate is asking.
 
 ## Decision 2 — merging content across digests never confers completeness
 
-`complete` means: *every doc this artifact is known to publish at
+`complete` means: _every doc this artifact is known to publish at
 `artifactDigest`/`companionDigest` is present in this entry, resolved by a probe
-at those digests.* It is written `true` by exactly two paths — a pipeline run
+at those digests._ It is written `true` by exactly two paths — a pipeline run
 that resolved everything, and a `contentUnchanged` match that proves the cached
 content still describes the live digests. A fold never sets it.
 
@@ -108,8 +108,8 @@ is the counter-example in full:
 > it never probes a companion — it compares `null === null` and short-circuits.
 > The metadata-only writer then refreshes `savedAt` and keeps `complete: true`.
 > `L1` is pinned under `D2` **permanently**, and a panel revalidate
-> short-circuits on the same call. The vanished-logo bug returns as a *frozen
-> wrong* logo: strictly worse, because it never self-heals.
+> short-circuits on the same call. The vanished-logo bug returns as a _frozen
+> wrong_ logo: strictly worse, because it never self-heals.
 
 **Superseded illustration (recorded so it is not re-proposed).** An earlier draft
 of this ADR used a companion-failure example — cached `C1`, publisher ships `C2`
@@ -125,7 +125,7 @@ the content is worth painting and is not worth trusting. `isFresh` gives it the
 10-minute window and `contentUnchanged`'s first line forces the full pipeline —
 both correct, both self-clearing on the first clean probe.
 
-**Accepted cost, stated plainly.** Under a *persistently* failing sub-probe (a
+**Accepted cost, stated plainly.** Under a _persistently_ failing sub-probe (a
 publisher whose `has_description` is true but whose companion tag 404s), that
 repo runs a full pipeline every 10 minutes for as long as it stays in the
 viewport. State that in spawns, not pipelines, because the pipeline count
@@ -148,7 +148,7 @@ both places.
 
 `contentUnchanged` is the only place in the pipeline where "failed" and "absent"
 must be told apart, because it is the only place where a null is read as
-*proof*. Everywhere else, null already means the right thing:
+_proof_. Everywhere else, null already means the right thing:
 `incompleteDocs`'s companion clause is exact (`DigestResult.digest` is
 non-nullable, so `companionDigest: null` with `has_description === true` can
 only be a failure), and `mergeEntry`'s `??` wants "no value" regardless of why.
@@ -170,7 +170,7 @@ probe.ok === true              → compare probe.value.digest to cached
 through `resolveContent` into `entryFrom` (the research's Q1 recommendation)
 would buy one more thing: `incompleteDocs` could stop inferring failure from
 "null **and** advertised in `files[]`", a heuristic that misreads a doc whose
-fetch *succeeded* but returned base64 (`fetchDoc` `:687` nulls those) as a
+fetch _succeeded_ but returned base64 (`fetchDoc` `:687` nulls those) as a
 failed probe, pinning that repo to the short TTL permanently. That is a real but
 narrow defect, invisible to the user, and closing it costs six helper signatures
 and every one of their call sites. Recorded as the documented upgrade path with
@@ -179,7 +179,7 @@ first time a second reader needs per-field provenance.
 
 **Why not per-field probe outcomes in the entry.** See the options table — the
 owner rejected this earlier on diff size, and the digest establishes that diff
-size is the *smaller* half of its cost. It changes the on-disk shape, which
+size is the _smaller_ half of its cost. It changes the on-disk shape, which
 forces a `CACHE_VERSION` bump, which drops every user's cache at once and sends
 a full re-probe of the whole browse list at the registry on the first scroll
 after upgrade — the exact storm H8 exists to prevent. Under the owner's
@@ -203,7 +203,7 @@ user-initiated action is a bug, not a budget.
 
 **What this does not close, stated as the research found it.** H8's own text
 names a registry-wide 429. A per-key negative cache caps repeat probes of one
-key; it does nothing about 100 distinct repos each firing their *first* probe at
+key; it does nothing about 100 distinct repos each firing their _first_ probe at
 an already-throttled origin. That is a circuit breaker's job — trip per origin,
 not per key. **Recommendation: ship the per-repo map only.** Three reasons: the
 extension has no evidence of a registry-wide 429 (the observed signal is "the
@@ -233,25 +233,25 @@ Criteria and weights: **Correctness** under a partly-failed probe (5) ·
 **Diff and review surface** (2) · **Future per-field retry capability** (1).
 Scores 1–5, max 75.
 
-| Option | Corr. | Rev. | Cache | Diff | Future | **Total** |
-| --- | --- | --- | --- | --- | --- | --- |
-| **A. Merged entry is the paint; discriminant local** (this ADR) | 5 | 5 | 5 | 4 | 2 | **70** |
-| C. `Result<Option<T>>` to the cache boundary, disk shape unchanged | 5 | 4 | 5 | 2 | 4 | **64** |
-| D. Recompute `complete` from the merged entry (the RCA, literal) | 1 | 5 | 5 | 5 | 1 | **51** |
-| B. Per-field probe outcomes in `DetailsCacheEntry` + version bump | 5 | 2 | 1 | 1 | 5 | **43** |
+| Option                                                             | Corr. | Rev. | Cache | Diff | Future | **Total** |
+| ------------------------------------------------------------------ | ----- | ---- | ----- | ---- | ------ | --------- |
+| **A. Merged entry is the paint; discriminant local** (this ADR)    | 5     | 5    | 5     | 4    | 2      | **70**    |
+| C. `Result<Option<T>>` to the cache boundary, disk shape unchanged | 5     | 4    | 5     | 2    | 4      | **64**    |
+| D. Recompute `complete` from the merged entry (the RCA, literal)   | 1     | 5    | 5     | 5    | 1      | **51**    |
+| B. Per-field probe outcomes in `DetailsCacheEntry` + version bump  | 5     | 2    | 1     | 1    | 5      | **43**    |
 
 **A — recommended.** Discriminate the companion probe inside the one comparison
 that reads a null as proof; `saveEntry` returns the merged entry; the paint and
 the repost gate read it; `mergeEntry` keeps the settled guard; `complete` stays
 probe-derived. Two files, no type change on disk, no bump. Every change is a
 local edit that a later ADR can walk back without touching user data.
-*Risk*: `incompleteDocs` remains a heuristic on the in-tree docs (see C).
+_Risk_: `incompleteDocs` remains a heuristic on the in-tree docs (see C).
 
 **C — close second, deferred not rejected.** Strictly more correct, entirely
 internal, and it is the shape the literature recommends. It loses on diff and
-review surface *today*: six helpers and their call sites, to close one edge no
+review surface _today_: six helpers and their call sites, to close one edge no
 user has reported. Named as A's upgrade path with an explicit trigger.
-*Risk of deferring*: a base64 README pins that repo to the 10-minute window
+_Risk of deferring_: a base64 README pins that repo to the 10-minute window
 forever. Bounded, invisible, self-consistent.
 
 **D — rejected.** Decision 2's counter-example: it converts a transient
@@ -274,7 +274,7 @@ itself ambiguous, so a legacy entry either gets purged (the state reset the
 constraint forbids) or keeps the exact defect B was adopted to remove. If B is
 ever genuinely needed, the honest sequencing is Option C first — it gets the
 same information into the process without touching the disk — and B only if a
-*second* reader turns up that needs the outcome to survive a window reload.
+_second_ reader turns up that needs the outcome to survive a window reload.
 
 ## Migration and rollout
 
@@ -317,34 +317,34 @@ spent here — it stays available for whatever needs it next.
    mutating set. C-019's drift test scans `src/webview/render.ts` only, so the
    settings surface is outside its reach in either direction. Recorded so the next
    reader does not assume the sweep is repo-wide.
-5. **The dual action vocabulary** (kebab `data-action` vs camelCase message
+6. **The dual action vocabulary** (kebab `data-action` vs camelCase message
    `type`). The guard tables are made exhaustive and drift-tested; the two
    vocabularies are not unified. Unifying them is a rename across every template
    and both host routers for no behaviour change.
-6. **`src/webview/brokenImage.ts`** placing DOM code in a directory `CLAUDE.md`
+7. **`src/webview/brokenImage.ts`** placing DOM code in a directory `CLAUDE.md`
    declares DOM-free. Pre-existing, out of scope, deliberately not entrenched:
    the new pure module this work adds (`src/webview/actions.ts`) is DOM-free and
    vscode-free, so it sets the right precedent rather than the wrong one.
 
 ## Recorded-boundary check (`CLAUDE.md`, `.claude/rules/*`)
 
-| Boundary | Status |
-| --- | --- |
-| `src/grim.ts` is the only spawn point | Held. `contentUnchanged` calls `scopes.run` with the existing `fetchArgs` builder; no new argv shape, no new spawn site. |
-| grim JSON is frozen/additive; nullable means null | Held. No new field is assumed. `forceable` keeps its `=== true` read (`isForceable`). |
-| `src/scopes.ts` owns scope flags | Held. Every call still passes a `Scope`; no builder learns a flag. |
-| `src/webview/` stays pure (no vscode, no DOM) | Held **and improved**: the two `MUTATING_ACTIONS` tables move out of the browser entries into a pure `src/webview/actions.ts`, which is what makes them testable at all. |
-| lit-html always; goldens are frozen parity fixtures | Held. Nothing in this ADR changes rendered output. **A moved golden in this work is a signal that something went wrong.** |
-| No new runtime dependency | Held. |
-| No breaking change to persisted state (owner constraint) | Held. `CACHE_VERSION` stays 1, no field added or removed, no field's meaning changed. Legacy entries keep reading exactly as they do today. |
+| Boundary                                                             | Status                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/grim.ts` is the only spawn point                                | Held. `contentUnchanged` calls `scopes.run` with the existing `fetchArgs` builder; no new argv shape, no new spawn site.                                                                                                                                                                   |
+| grim JSON is frozen/additive; nullable means null                    | Held. No new field is assumed. `forceable` keeps its `=== true` read (`isForceable`).                                                                                                                                                                                                      |
+| `src/scopes.ts` owns scope flags                                     | Held. Every call still passes a `Scope`; no builder learns a flag.                                                                                                                                                                                                                         |
+| `src/webview/` stays pure (no vscode, no DOM)                        | Held **and improved**: the two `MUTATING_ACTIONS` tables move out of the browser entries into a pure `src/webview/actions.ts`, which is what makes them testable at all.                                                                                                                   |
+| lit-html always; goldens are frozen parity fixtures                  | Held. Nothing in this ADR changes rendered output. **A moved golden in this work is a signal that something went wrong.**                                                                                                                                                                  |
+| No new runtime dependency                                            | Held.                                                                                                                                                                                                                                                                                      |
+| No breaking change to persisted state (owner constraint)             | Held. `CACHE_VERSION` stays 1, no field added or removed, no field's meaning changed. Legacy entries keep reading exactly as they do today.                                                                                                                                                |
 | No breaking change to `contributes.configuration` (owner constraint) | Held. The only `package.json` edit in this repair is the `grimoire.prefetchDetails` **description** string (digest §A.6 — it still says "top Browse results", which the viewport-following sweep made false). Setting ID, type and default are untouched, and a description is not schema. |
-| No pre-1.0 compat shims / no `grim-polyfill<` marker | Held. Nothing here is CLI-surface compatibility. |
-| `CHANGELOG.md` is generated | Held. Wording goes in the commit subjects. |
+| No pre-1.0 compat shims / no `grim-polyfill<` marker                 | Held. Nothing here is CLI-surface compatibility.                                                                                                                                                                                                                                           |
+| `CHANGELOG.md` is generated                                          | Held. Wording goes in the commit subjects.                                                                                                                                                                                                                                                 |
 
 **Deviation recorded — one.** This ADR keeps `artifactDigest: null` as a
 sentinel meaning "the content here is not pinned to a verifiable digest", which
 is a null carrying two meanings — the very pattern the review's RCA names. It is
-kept knowingly: it is a *single* documented sentinel, written at one site
+kept knowingly: it is a _single_ documented sentinel, written at one site
 (`entryFrom`) and read at two (`contentUnchanged`, `isFresh`'s companion in
 Decision 2), and every alternative encoding costs an on-disk shape change. The
 field doc is amended to say so in one sentence, so the next reader meets the

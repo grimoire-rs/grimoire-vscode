@@ -10,7 +10,17 @@ import { detailsVM } from './fixtures/vms';
 
 const fixture = JSON.parse(
   fs.readFileSync(
-    path.join(__dirname, '..', '..', 'src', 'test', 'fixtures', 'grim', '0.16.0', 'settings-fetch.json'),
+    path.join(
+      __dirname,
+      '..',
+      '..',
+      'src',
+      'test',
+      'fixtures',
+      'grim',
+      '0.16.0',
+      'settings-fetch.json',
+    ),
     'utf8',
   ),
 ) as { content: string };
@@ -54,7 +64,9 @@ suite('settings harness model', () => {
   });
 
   test('an empty harness table stays an empty object', () => {
-    assert.deepStrictEqual(parseSettingsHarnesses('{"claude":{}}'), [{ name: 'claude', json: '{}' }]);
+    assert.deepStrictEqual(parseSettingsHarnesses('{"claude":{}}'), [
+      { name: 'claude', json: '{}' },
+    ]);
   });
 
   test('non-JSON, non-object and zero-harness content yield no harnesses', () => {
@@ -83,7 +95,14 @@ suite('settings harness render', () => {
     const ids = [...html.matchAll(/class="harness-chip[^"]*"[^>]*data-harness="([^"]*)"/g)].map(
       (m) => m[1],
     );
-    assert.deepStrictEqual(ids, ['h:claude', 'h:codex', 'h:copilot', 'h:cursor', 'h:newcomer', 'raw']);
+    assert.deepStrictEqual(ids, [
+      'h:claude',
+      'h:codex',
+      'h:copilot',
+      'h:cursor',
+      'h:newcomer',
+      'raw',
+    ]);
     assert.strictEqual(html.match(/class="harness-panel"/g)?.length, 1);
     assert.strictEqual(html.match(/class="harness-panel hidden"/g)?.length, 5);
     assert.ok(!html.includes('<table'));

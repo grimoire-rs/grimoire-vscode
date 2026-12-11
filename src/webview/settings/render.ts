@@ -206,7 +206,10 @@ function renderGroup(group: SettingsGroupVM): TemplateResult {
 }
 
 /** Shown only when some row is advanced — a toggle that hides nothing is noise. */
-function renderAdvancedToggle(state: SettingsState, showAdvanced: boolean): TemplateResult | typeof nothing {
+function renderAdvancedToggle(
+  state: SettingsState,
+  showAdvanced: boolean,
+): TemplateResult | typeof nothing {
   return hasAdvancedRows(state.groups)
     ? html`<vscode-checkbox toggle class="advanced-toggle" ?checked="${showAdvanced}">Show advanced settings</vscode-checkbox>`
     : nothing;

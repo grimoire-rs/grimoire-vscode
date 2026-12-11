@@ -828,13 +828,11 @@ suite('vote handshake (C-022)', function () {
   }
 
   /** VoteDeps over a stub executable. `run` ignores scope — the stub has none. */
-  function deps(
-    stub: Stub,
-    overrides: Partial<VoteDeps> = {},
-  ): VoteDeps & { confirms: number } {
+  function deps(stub: Stub, overrides: Partial<VoteDeps> = {}): VoteDeps & { confirms: number } {
     const state = { confirms: 0 };
     const base: VoteDeps = {
-      run: (args, _scope, stdin) => runJson(stub.executable, args, stdin === undefined ? {} : { stdin }),
+      run: (args, _scope, stdin) =>
+        runJson(stub.executable, args, stdin === undefined ? {} : { stdin }),
       secrets: fakeSecrets(),
       confirm: async () => {
         state.confirms += 1;
@@ -1161,10 +1159,7 @@ suite('viewer_up refinement (C-023)', function () {
     return stub;
   }
 
-  const refineDeps = (
-    stub: Stub,
-    secrets: SecretReader,
-  ): Pick<VoteDeps, 'run' | 'secrets'> => ({
+  const refineDeps = (stub: Stub, secrets: SecretReader): Pick<VoteDeps, 'run' | 'secrets'> => ({
     run: (args, _scope, stdin) =>
       runJson(stub.executable, args, stdin === undefined ? {} : { stdin }),
     secrets,

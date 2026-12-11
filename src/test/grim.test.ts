@@ -206,12 +206,7 @@ suite('grim arg builders', () => {
   test('withFlags puts a flag in front of the separator, positionalOf reads behind it', () => {
     // The force retry's two needs: --force must stay a flag, and the dialog
     // names the artifact off the same argv.
-    assert.deepStrictEqual(withFlags(addArgs('a/b'), ['--force']), [
-      'add',
-      '--force',
-      '--',
-      'a/b',
-    ]);
+    assert.deepStrictEqual(withFlags(addArgs('a/b'), ['--force']), ['add', '--force', '--', 'a/b']);
     assert.deepStrictEqual(withFlags(updateArgs(), ['--force']), ['update', '--force']);
     assert.strictEqual(positionalOf(addArgs('a/b:1')), 'a/b:1');
     assert.strictEqual(positionalOf(updateArgs(['demo'])), 'demo');
@@ -352,15 +347,7 @@ suite('grim arg builders', () => {
   test('registryAddArgs adds --insecure only when the opt-in is on', () => {
     assert.deepStrictEqual(
       registryAddArgs('local', { oci: 'localhost:5050/grimoire' }, { insecure: true }),
-      [
-        'config',
-        'registry',
-        'add',
-        '--oci=localhost:5050/grimoire',
-        '--insecure',
-        '--',
-        'local',
-      ],
+      ['config', 'registry', 'add', '--oci=localhost:5050/grimoire', '--insecure', '--', 'local'],
     );
     assert.deepStrictEqual(
       registryAddArgs('local', { oci: 'localhost:5050/grimoire' }, { insecure: false }),

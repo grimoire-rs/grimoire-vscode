@@ -37,14 +37,14 @@ discussion #3623; RFC 5861.
 ## Q2 — negative caching shape
 
 A per-repo `Map<repo, failedAt>` with a cooldown is legitimate and established
-(negative caching, cf. DNS negative caching, RFC 2308): cache the *fact* of
+(negative caching, cf. DNS negative caching, RFC 2308): cache the _fact_ of
 failure with a TTL so repeat lookups of the same key short-circuit.
 
 **But it does not close the threat H8 names.** The stated failure mode is a
 registry-wide 429. A per-key negative cache caps repeat probes of one key; it
 does nothing to cap aggregate rate against a struggling origin — 100 distinct
 repos scrolling into view each get their own cooldown and each still fires its
-*first* probe at the already-throttled registry. That is the circuit breaker's
+_first_ probe at the already-throttled registry. That is the circuit breaker's
 job: breakers trip per protected remote dependency, not per key, so many keys
 against one failing service collapse into a single open state.
 
@@ -98,12 +98,12 @@ instead of widening to `Record<string, …>`:
 const MUTATING = { … } satisfies Record<Action['type'], boolean>;
 ```
 
-Alternatives weighed: const-object-plus-`keyof` derives a union *from* an object
+Alternatives weighed: const-object-plus-`keyof` derives a union _from_ an object
 (inverse direction — useful only if the DOM vocabulary is generated too);
 `switch` + `assertNever` is idiomatic when each case needs distinct logic, but is
 more ceremony than a flat boolean table; template-literal camelCase→kebab
 derivation is possible (TS 4.1+) but fragile on acronym/digit edges and only
-checks string *shape*, not that the derived name is the one actually wired to the
+checks string _shape_, not that the derived name is the one actually wired to the
 template's `data-action` — a manual mapping object is more boring and more
 correct ("choose boring technology").
 

@@ -119,7 +119,12 @@ suite('settings registry field labels (grim config registry fields)', () => {
   test('radio/checkbox labels source from grim title when the fetch succeeded', async () => {
     const state = settingsState({ registryFields: registryFieldVMs() });
     const html = await litHtml(
-      render.renderSettings(state, { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: null }),
+      render.renderSettings(state, {
+        ...CLOSED_ADD_REGISTRY,
+        open: true,
+        draft: EMPTY_REGISTRY_DRAFT,
+        helpOpen: null,
+      }),
     );
     assert.ok(html.includes('Package-index locator'), 'index radio label sourced from grim title');
     assert.ok(html.includes('OCI registry ref'), 'oci radio label sourced from grim title');
@@ -132,7 +137,12 @@ suite('settings registry field labels (grim config registry fields)', () => {
   test('empty registryFields (fetch failure or not-yet-resolved) falls back fully to the hardcoded labels', async () => {
     const state = settingsState({ registryFields: [] });
     const html = await litHtml(
-      render.renderSettings(state, { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: null }),
+      render.renderSettings(state, {
+        ...CLOSED_ADD_REGISTRY,
+        open: true,
+        draft: EMPTY_REGISTRY_DRAFT,
+        helpOpen: null,
+      }),
     );
     assert.ok(html.includes('>Index<'));
     assert.ok(html.includes('>OCI<'));
@@ -142,7 +152,12 @@ suite('settings registry field labels (grim config registry fields)', () => {
   test('help tooltip prefers the hardcoded REGISTRY_HELP_COPY over grim description even once fetched', async () => {
     const state = settingsState({ registryFields: registryFieldVMs() });
     const html = await litHtml(
-      render.renderSettings(state, { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: 'index' }),
+      render.renderSettings(state, {
+        ...CLOSED_ADD_REGISTRY,
+        open: true,
+        draft: EMPTY_REGISTRY_DRAFT,
+        helpOpen: 'index',
+      }),
     );
     assert.ok(
       html.includes('curated catalogs like the hosted Grimoire index'),
@@ -191,7 +206,12 @@ suite('settings escaping', () => {
       ],
     });
     const html = await litHtml(
-      render.renderSettings(state, { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: 'index' }),
+      render.renderSettings(state, {
+        ...CLOSED_ADD_REGISTRY,
+        open: true,
+        draft: EMPTY_REGISTRY_DRAFT,
+        helpOpen: 'index',
+      }),
     );
     assert.ok(!html.includes('<script>alert(1)'));
     assert.ok(html.includes('&lt;script&gt;'));
@@ -295,7 +315,12 @@ suite('settings escaping', () => {
   });
 
   test('the add-registry form hides its pattern repeaters on a grim that rejects the flags', async () => {
-    const open = { ...CLOSED_ADD_REGISTRY, open: true, draft: EMPTY_REGISTRY_DRAFT, helpOpen: null } as const;
+    const open = {
+      ...CLOSED_ADD_REGISTRY,
+      open: true,
+      draft: EMPTY_REGISTRY_DRAFT,
+      helpOpen: null,
+    } as const;
     const shown = await litHtml(
       render.renderSettings(settingsState({ registryEditSupported: true }), open),
     );
@@ -310,10 +335,15 @@ suite('settings escaping', () => {
     // Naming the running version beside the required one is what makes it
     // actionable rather than a riddle about which grim is on the PATH.
     assert.ok(
-      hidden.includes('Browse filters and the plain-HTTP option need grim 0.13.0 or newer (running 0.12.1).'),
+      hidden.includes(
+        'Browse filters and the plain-HTTP option need grim 0.13.0 or newer (running 0.12.1).',
+      ),
       'the gate says what it needs AND what is running, where the repeaters would have been',
     );
-    assert.ok(!shown.includes('Browse filters and the plain-HTTP option need grim'), 'and only when it bites');
+    assert.ok(
+      !shown.includes('Browse filters and the plain-HTTP option need grim'),
+      'and only when it bites',
+    );
 
     // No version resolved yet: the requirement still shows, the clause does not
     // — "(running null)" would be worse than saying nothing.
@@ -323,7 +353,10 @@ suite('settings escaping', () => {
         open,
       ),
     );
-    assert.ok(unknown.includes('Browse filters and the plain-HTTP option need grim 0.13.0 or newer.'), 'requirement stands');
+    assert.ok(
+      unknown.includes('Browse filters and the plain-HTTP option need grim 0.13.0 or newer.'),
+      'requirement stands',
+    );
     assert.ok(!unknown.includes('running'), 'no clause invented for an unknown version');
   });
 
@@ -365,15 +398,11 @@ suite('settings escaping', () => {
     const row = buildRegistryRow(
       wireRegistryEntry({ alias: 'local', oci: 'localhost:5050/grimoire', insecure: true }),
     );
-    const html = await litHtml(
-      render.renderSettings(settingsState({ registries: [row] })),
-    );
+    const html = await litHtml(render.renderSettings(settingsState({ registries: [row] })));
     assert.ok(html.includes('registry-insecure-mark'), 'a transport downgrade is never silent');
     assert.ok(html.includes('cleartext'));
     const secure = await litHtml(
-      render.renderSettings(
-        settingsState({ registries: [buildRegistryRow(wireRegistryEntry())] }),
-      ),
+      render.renderSettings(settingsState({ registries: [buildRegistryRow(wireRegistryEntry())] })),
     );
     assert.ok(!secure.includes('registry-insecure-mark'));
   });
@@ -525,10 +554,7 @@ suite('settings escaping', () => {
         editingPattern: { field: 'include', index: 1 },
       }),
     );
-    assert.ok(
-      open.includes('pattern-input pattern-edit'),
-      'the clicked chip became an input',
-    );
+    assert.ok(open.includes('pattern-input pattern-edit'), 'the clicked chip became an input');
     // Exactly one — the other chip, and the whole other list, stay chips.
     assert.strictEqual(open.match(/pattern-input pattern-edit/g)?.length, 1);
     // Attribute order is the SSR serializer's (alphabetical), not the
@@ -590,7 +616,11 @@ suite('settings escaping', () => {
           default: false,
           insecure: false,
         },
-        mode: { kind: 'edit', alias: 'x', previous: { include: [], exclude: [], default: false, insecure: false } },
+        mode: {
+          kind: 'edit',
+          alias: 'x',
+          previous: { include: [], exclude: [], default: false, insecure: false },
+        },
       }),
     );
     assert.ok(!html.includes('<script>alert(1)'));

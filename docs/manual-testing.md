@@ -31,11 +31,11 @@ the rig and stops both containers.
 
 `F5` in this repo and pick one of:
 
-| Launch config | Workspace | What it exercises |
-|---|---|---|
-| **Run Extension (manual rig — project)** | `test/manual/project` | The full catalog: version matrix, deprecated `old-reviewer`, the folded `playbooks/ci/release` chain, outdated rows after `release-update.sh` |
-| **Run Extension (manual rig — multi-registry)** | `test/manual/project-multi` | Two registry roots in the tree, registry grouping, the private-registry lock |
-| **Run Extension (manual rig — settings)** | `test/manual/project-settings` | The experimental settings kind: the consent prompt, held-back rows, the Overwrite confirm for a refused value. See [Settings](#settings-experimental) |
+| Launch config                                   | Workspace                      | What it exercises                                                                                                                                     |
+| ----------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Run Extension (manual rig — project)**        | `test/manual/project`          | The full catalog: version matrix, deprecated `old-reviewer`, the folded `playbooks/ci/release` chain, outdated rows after `release-update.sh`         |
+| **Run Extension (manual rig — multi-registry)** | `test/manual/project-multi`    | Two registry roots in the tree, registry grouping, the private-registry lock                                                                          |
+| **Run Extension (manual rig — settings)**       | `test/manual/project-settings` | The experimental settings kind: the consent prompt, held-back rows, the Overwrite confirm for a refused value. See [Settings](#settings-experimental) |
 
 All three configs put the rig's `grim` first on `PATH` and point `GRIM_HOME` at
 `test/manual/.grim-home`, so nothing touches your real `~/.grimoire`. If your
@@ -182,15 +182,15 @@ the settings flag, but not consent, as a team would. Its walkthrough is § 13 of
 `../grimoire/test/manual/README.md`; run `grim lock` there once, then launch
 **Run Extension (manual rig — settings)** in a trusted window.
 
-| Step | Expect |
-|---|---|
-| Open the workspace | A toast: "This workspace declares settings packages (team-defaults)", with **Allow** and **No**. The Installed card warns, the row reads **not applied**, and its tooltip starts `Settings not applied:` and quotes grim's message. |
-| **Allow** | The progress reads "Allowing settings"; grim records consent and installs. `.claude/settings.local.json` appears in the project (gitignored), and the row reads up to date. |
-| Hand-edit `/model` in that file, then **Install Version** from the row's menu and pick the pinned version (it runs `grim add`) | The modal Overwrite confirm lists `team-defaults: claude .claude/settings.local.json /model` under "Refused settings values". Neither the old value nor the new one appears. |
-| `grim hook revoke` in the project, then Refresh | The values stay in the file. The row reads **held back**, its tooltip `Settings held back, values already written stay in place:`. |
-| `grim config set options.experimental.settings false`, then reload the window | The **Enable** prompt replaces the consent one. **No** silences only that gate in this workspace. |
-| `grim config set options.experimental.settings true` in the project | The rig's committed flag is back for the next run. |
-| A restricted-mode window | No prompt at all. |
+| Step                                                                                                                           | Expect                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open the workspace                                                                                                             | A toast: "This workspace declares settings packages (team-defaults)", with **Allow** and **No**. The Installed card warns, the row reads **not applied**, and its tooltip starts `Settings not applied:` and quotes grim's message. |
+| **Allow**                                                                                                                      | The progress reads "Allowing settings"; grim records consent and installs. `.claude/settings.local.json` appears in the project (gitignored), and the row reads up to date.                                                         |
+| Hand-edit `/model` in that file, then **Install Version** from the row's menu and pick the pinned version (it runs `grim add`) | The modal Overwrite confirm lists `team-defaults: claude .claude/settings.local.json /model` under "Refused settings values". Neither the old value nor the new one appears.                                                        |
+| `grim hook revoke` in the project, then Refresh                                                                                | The values stay in the file. The row reads **held back**, its tooltip `Settings held back, values already written stay in place:`.                                                                                                  |
+| `grim config set options.experimental.settings false`, then reload the window                                                  | The **Enable** prompt replaces the consent one. **No** silences only that gate in this workspace.                                                                                                                                   |
+| `grim config set options.experimental.settings true` in the project                                                            | The rig's committed flag is back for the next run.                                                                                                                                                                                  |
+| A restricted-mode window                                                                                                       | No prompt at all.                                                                                                                                                                                                                   |
 
 Part e of § 13 (Codex and Copilot at global scope) writes outside the project.
 Run it only through `in_rig`, as that section says, never from the debug host.
@@ -198,7 +198,7 @@ Run it only through `in_rig`, as that section says, never from the debug host.
 ## Ratings and download counts
 
 > **Launch via a rig config, not a normal window.** Both signals need a `grim`
-> new enough to emit them *and* this working copy's extension. A normal VS Code
+> new enough to emit them _and_ this working copy's extension. A normal VS Code
 > window gives you neither: it runs the **installed** extension from the
 > marketplace and the `grim` on your own `PATH`. Only the
 > "Run Extension (manual rig — …)" configs put `../grimoire/test/bin` first on
@@ -221,17 +221,17 @@ registry — not a rig artefact.
 
 What to look at:
 
-| Row | Expect |
-|---|---|
-| `code-reviewer` | Rating badge **and** download badge on the card. In the rail, a **DOWNLOADS** panel: `Total 1,416`, the displayed release `1.2.0` under it. `1.1.0`/`1.0.0` are not listed, and no "as of" date — the stamp lives in the card badge's tooltip only. The total is not the displayed release's figure, and must not be shown as if it were. |
-| `support-desk` | Counted, unrated — `250K` on the badge, the exact figure in its tooltip. |
-| `commit-helper` | Rated, **uncounted**: no download badge, and no `Downloads` row in the rail. Absence is unknown, not zero. |
-| `reviewer` | A measured **zero**: the badge renders `0`. It must not look like the row above. |
-| `rust-style` | A count with no stamp — the badge tooltip shows the bare figure. |
-| `security-baseline` | A stamp three months old in the badge tooltip. |
-| a restored details tab | Close the sidebar, restart the debug host with the tab open: the DOWNLOADS and RATING panels are there on the first paint, with no sidebar refresh. |
-| the panel's placement | It is its **own** panel, not a row inside RATING. Check it on an unrated-but-counted row (`support-desk`): RATING omits itself entirely there, and the count must survive that. |
-| `rust-style` / `support-desk` | No breakdown published — the total stands alone. |
+| Row                           | Expect                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code-reviewer`               | Rating badge **and** download badge on the card. In the rail, a **DOWNLOADS** panel: `Total 1,416`, the displayed release `1.2.0` under it. `1.1.0`/`1.0.0` are not listed, and no "as of" date — the stamp lives in the card badge's tooltip only. The total is not the displayed release's figure, and must not be shown as if it were. |
+| `support-desk`                | Counted, unrated — `250K` on the badge, the exact figure in its tooltip.                                                                                                                                                                                                                                                                  |
+| `commit-helper`               | Rated, **uncounted**: no download badge, and no `Downloads` row in the rail. Absence is unknown, not zero.                                                                                                                                                                                                                                |
+| `reviewer`                    | A measured **zero**: the badge renders `0`. It must not look like the row above.                                                                                                                                                                                                                                                          |
+| `rust-style`                  | A count with no stamp — the badge tooltip shows the bare figure.                                                                                                                                                                                                                                                                          |
+| `security-baseline`           | A stamp three months old in the badge tooltip.                                                                                                                                                                                                                                                                                            |
+| a restored details tab        | Close the sidebar, restart the debug host with the tab open: the DOWNLOADS and RATING panels are there on the first paint, with no sidebar refresh.                                                                                                                                                                                       |
+| the panel's placement         | It is its **own** panel, not a row inside RATING. Check it on an unrated-but-counted row (`support-desk`): RATING omits itself entirely there, and the count must survive that.                                                                                                                                                           |
+| `rust-style` / `support-desk` | No breakdown published — the total stands alone.                                                                                                                                                                                                                                                                                          |
 
 The sort control gains a **downloads** entry beside `rating`. Uncounted rows
 bucket at the end — under the measured `0`, never merged with it.
@@ -300,48 +300,48 @@ Open Browse with an empty query and check each item below. Check them in
 comfortable cards, compact rows, grouped, and tree mode.
 
 - [ ] **Loads.** The summary counts up to 20,000 results while pages load in the
-  background, and the footer shows no warning.
+      background, and the footer shows no warning.
 - [ ] **Window.** In **Developer: Open Webview Developer Tools**, the results
-  container holds at most about 200 rows at any scroll position.
+      container holds at most about 200 rows at any scroll position.
 - [ ] **Scroll.** Drag the scrollbar to the middle and to the end. Rows appear
-  without gaps, and the scrollbar does not jump while you scroll back up.
+      without gaps, and the scrollbar does not jump while you scroll back up.
 - [ ] **Keyboard.** Click a row, then press Down, Up, Page Down, Page Up, End
-  and Home. Focus moves row by row, and End reaches `pkg-19999`. The focused
-  row stays in view with a visible focus ring.
+      and Home. Focus moves row by row, and End reaches `pkg-19999`. The focused
+      row stays in view with a visible focus ring.
 - [ ] **Tab.** Tab out of the list and back in. Focus returns to the row you
-  left, not to the top of the list. The next Tab reaches that row's own
-  buttons (Install, the gear); the buttons of every other row are skipped, and
-  Shift+Tab from the footer lands on the same row, not on the last one drawn.
+      left, not to the top of the list. The next Tab reaches that row's own
+      buttons (Install, the gear); the buttons of every other row are skipped, and
+      Shift+Tab from the footer lands on the same row, not on the last one drawn.
 - [ ] **Enter and Space.** Enter or Space on a focused card or compact row
-  opens its details preview, and Space does not scroll the list. In grouped
-  and tree mode, Enter and Space on a header still expand or collapse it.
+      opens its details preview, and Space does not scroll the list. In grouped
+      and tree mode, Enter and Space on a header still expand or collapse it.
 - [ ] **Scrolling away from a focused row.** Focus a row, then scroll with the
-  mouse wheel and the scrollbar well past it (more than a screen) and back.
-  The row keeps focus the whole time: `document.activeElement` in the webview
-  developer tools is still that row while it is off screen, and the focus ring
-  is on it when you scroll back.
+      mouse wheel and the scrollbar well past it (more than a screen) and back.
+      The row keeps focus the whole time: `document.activeElement` in the webview
+      developer tools is still that row while it is off screen, and the focus ring
+      is on it when you scroll back.
 - [ ] **Tree keys.** In tree mode, Right on a collapsed node expands it and
-  Right on an expanded node moves to its first child. Left on an expanded node
-  collapses it, and Left on a collapsed node or a leaf moves to its parent.
-  Right on a leaf and Left on a collapsed top-level node do nothing.
+      Right on an expanded node moves to its first child. Left on an expanded node
+      collapses it, and Left on a collapsed node or a leaf moves to its parent.
+      Right on a leaf and Left on a collapsed top-level node do nothing.
 - [ ] **Installed tab.** With more than about 200 artifacts installed (publish
-  a few hundred trivial skills to the rig's local registry and `grim add`
-  them), repeat Window, Scroll, Keyboard and Scrolling away from a focused row
-  on the Installed tab, grouped by scope and not.
+      a few hundred trivial skills to the rig's local registry and `grim add`
+      them), repeat Window, Scroll, Keyboard and Scrolling away from a focused row
+      on the Installed tab, grouped by scope and not.
 - [ ] **Screen reader.** The webview developer tools' Accessibility pane shows
-  `aria-setsize` and `aria-posinset` on rows, plus `aria-level` in the tree. A
-  card or compact row is named with its kind and install state, for example
-  `pkg-00001, skill, not installed`; an outdated one adds `update to 1.3.0`.
-  The tree itself has a name.
+      `aria-setsize` and `aria-posinset` on rows, plus `aria-level` in the tree. A
+      card or compact row is named with its kind and install state, for example
+      `pkg-00001, skill, not installed`; an outdated one adds `update to 1.3.0`.
+      The tree itself has a name.
 - [ ] **Screen reader pass.** With NVDA on Windows and VoiceOver on macOS, walk
-  the list with the arrow keys all the way to `pkg-19999` in the flat list, the
-  grouped list and the tree. Each row is announced with its name, kind, state
-  and position, and keys keep moving after the last mounted row. The decision
-  on the list container's role (`feed` for the flat list, a tree-like role for
-  grouped) waits for this pass.
+      the list with the arrow keys all the way to `pkg-19999` in the flat list, the
+      grouped list and the tree. Each row is announced with its name, kind, state
+      and position, and keys keep moving after the last mounted row. The decision
+      on the list container's role (`feed` for the flat list, a tree-like role for
+      grouped) waits for this pass.
 - [ ] **Memory.** Once all pages are loaded, read the JS heap size in the
-  webview developer tools (Memory tab or Performance monitor). Write it down
-  beside the previous release's figure; a large jump is a regression.
+      webview developer tools (Memory tab or Performance monitor). Write it down
+      beside the previous release's figure; a large jump is a regression.
 
 Find in page only finds rows near the viewport. That is the accepted cost of
 the window, not a defect.

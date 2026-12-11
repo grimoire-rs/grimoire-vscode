@@ -68,10 +68,7 @@ export async function offerRatingCredential(
  * the wrong key would either sit unused or, worse, be piped at a host it was
  * not issued for.
  */
-export async function storeRatingToken(
-  secrets: SecretWriter,
-  host?: string,
-): Promise<boolean> {
+export async function storeRatingToken(secrets: SecretWriter, host?: string): Promise<boolean> {
   const target = host ?? (await askForHost());
   if (target === undefined) {
     return false;
