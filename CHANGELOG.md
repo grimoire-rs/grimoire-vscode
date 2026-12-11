@@ -5,6 +5,12 @@ All notable changes to the Grimoire VS Code extension.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-11
+
+### Fixed
+
+- Record consent with grim consent allow on grim 0.17.2 and newer (#43)
+
 ## [0.5.1] - 2026-12-05
 
 ### Added
@@ -322,6 +328,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rename extension to grimoire-vscode
 - Display name 'Grimoire Marketplace'
 
+[0.5.2]: https://github.com/grimoire-rs/grimoire-vscode/compare/v0.5.1..v0.5.2
 [0.5.1]: https://github.com/grimoire-rs/grimoire-vscode/compare/v0.5.0..v0.5.1
 [0.5.0]: https://github.com/grimoire-rs/grimoire-vscode/compare/v0.4.0..v0.5.0
 [0.4.0]: https://github.com/grimoire-rs/grimoire-vscode/compare/v0.3.9..v0.4.0
