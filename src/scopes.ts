@@ -836,10 +836,7 @@ export class ScopeService {
    *  write land on top of them, reverting real verdicts that the next plain
    *  refresh goes on trusting for a day. A lost update is a live bug; a
    *  Thenable that never settles is hypothetical. Do not re-add the timeout. */
-  private async persistChecks(
-    scope: Scope,
-    record: Record<string, CheckedFields>,
-  ): Promise<void> {
+  private async persistChecks(scope: Scope, record: Record<string, CheckedFields>): Promise<void> {
     try {
       await this.checkStore.write(scope, record);
     } catch (error) {

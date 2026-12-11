@@ -37,16 +37,16 @@ declared tables read from `grimoire.toml`.
 Every kind is supported and tested on every interface above, except these
 refusals. Each is on purpose; a refusal not listed here is a defect.
 
-| Cell | Decided by | Checked consumer |
-|---|---|---|
-| `serves` badges: mod only, `null` elsewhere | grim ADR `adr_mod_artifact_kind.md` D9 | `readServes`; `kinds.test.ts` recorded coverage |
-| Harness chips in CONTENTS: settings and mod only | ADR rollout item 10; settings since `3cfd2ea` | `groupModHarnesses`, `renderContentsBody`; `modDetails.test.ts` |
-| Gate prompts: hook, settings, mod only | grim `consent::is_gated`, ADR D6 | `src/gatePrompt.ts` `KINDS`; `hookPrompt.test.ts` |
-| `arming` wording: hook, settings, mod only (a mod is never "armed") | ADR D8 | `armingLabel`, `unarmedTooltip`; `model.test.ts` |
-| `fetch --path`: only kinds whose fetch lists `files`; bundle, mcp, settings never send it (grim exits 1) | grim `src/fetch.rs` arms (no ADR line) | `fetchLogo`, `fetchDoc` in `src/views/details.ts` need a `files` hit |
-| `fetch --vendor`: never sent (grim refuses it for a mod) | ADR D13 | `fetchArgs` has no `vendor` caller |
-| Uninstall a bundle: `remove`, not `uninstall` (grim exits 64) | grim's `uninstall` kind set (no ADR line) | `uninstallOrRemoveArgs`; `extension.test.ts` (bundle uninstall runs `remove`) |
-| Live mod cases skip on a grim without the kind | CI pin is v0.16.0 | `grimLive.test.ts` (`grim schema --kind mod` probe) |
+| Cell                                                                                                     | Decided by                                    | Checked consumer                                                              |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------- |
+| `serves` badges: mod only, `null` elsewhere                                                              | grim ADR `adr_mod_artifact_kind.md` D9        | `readServes`; `kinds.test.ts` recorded coverage                               |
+| Harness chips in CONTENTS: settings and mod only                                                         | ADR rollout item 10; settings since `3cfd2ea` | `groupModHarnesses`, `renderContentsBody`; `modDetails.test.ts`               |
+| Gate prompts: hook, settings, mod only                                                                   | grim `consent::is_gated`, ADR D6              | `src/gatePrompt.ts` `KINDS`; `hookPrompt.test.ts`                             |
+| `arming` wording: hook, settings, mod only (a mod is never "armed")                                      | ADR D8                                        | `armingLabel`, `unarmedTooltip`; `model.test.ts`                              |
+| `fetch --path`: only kinds whose fetch lists `files`; bundle, mcp, settings never send it (grim exits 1) | grim `src/fetch.rs` arms (no ADR line)        | `fetchLogo`, `fetchDoc` in `src/views/details.ts` need a `files` hit          |
+| `fetch --vendor`: never sent (grim refuses it for a mod)                                                 | ADR D13                                       | `fetchArgs` has no `vendor` caller                                            |
+| Uninstall a bundle: `remove`, not `uninstall` (grim exits 64)                                            | grim's `uninstall` kind set (no ADR line)     | `uninstallOrRemoveArgs`; `extension.test.ts` (bundle uninstall runs `remove`) |
+| Live mod cases skip on a grim without the kind                                                           | CI pin is v0.16.0                             | `grimLive.test.ts` (`grim schema --kind mod` probe)                           |
 
 ## Sites a new kind must reach
 

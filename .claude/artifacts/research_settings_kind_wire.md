@@ -68,17 +68,17 @@ Every cause is an `arming[].cause` verdict with exit 0. grim's error document
 gains no new `reason`. Each `message` ends with its remedy; at global scope the
 remedy names `grim install --global`.
 
-| Cause | New | Recorded state | Meaning |
-|---|---|---|---|
-| `feature-flag-off` | reused | `gated` | `[options.experimental] settings` is off; message names `grim config set options.experimental.settings true` |
-| `workspace-not-consented` | reused | `gated` | No consent record; message names `grim consent allow` / `--trust-workspace` |
-| `consent-drifted` | reused | `gated` | The record no longer covers a binding or repository |
-| `not-registered`, `grim-home-relative`, `grim-home-in-workspace`, `grim-home-shared` | reused | `not-armed` | grim refuses to write there |
-| `no-applicable-settings` | **new** | `gated` only when nothing applies to any selected client, else a note on an applied row | Nothing in the package targets that client at this scope |
-| `client-config-absent` | **new** | `gated` when no selected client can take a piece | The harness writes only into a file that exists (Cursor CLI) |
-| `local-file-tracked` | **new** | never moves `state` (recorded `installed`) | git tracks `.claude/settings.local.json`, so grim's values can reach a commit |
-| `settings-root-relative` | **new** | `not-armed` (recorded, global) | A vendor variable (recorded: `CODEX_HOME`) makes the client's settings root a relative path |
-| `settings-root-in-workspace` | **new** | `not-armed` (recorded, global) | The client's settings file lies inside the repository the command runs in |
+| Cause                                                                                | New     | Recorded state                                                                          | Meaning                                                                                                      |
+| ------------------------------------------------------------------------------------ | ------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `feature-flag-off`                                                                   | reused  | `gated`                                                                                 | `[options.experimental] settings` is off; message names `grim config set options.experimental.settings true` |
+| `workspace-not-consented`                                                            | reused  | `gated`                                                                                 | No consent record; message names `grim consent allow` / `--trust-workspace`                                  |
+| `consent-drifted`                                                                    | reused  | `gated`                                                                                 | The record no longer covers a binding or repository                                                          |
+| `not-registered`, `grim-home-relative`, `grim-home-in-workspace`, `grim-home-shared` | reused  | `not-armed`                                                                             | grim refuses to write there                                                                                  |
+| `no-applicable-settings`                                                             | **new** | `gated` only when nothing applies to any selected client, else a note on an applied row | Nothing in the package targets that client at this scope                                                     |
+| `client-config-absent`                                                               | **new** | `gated` when no selected client can take a piece                                        | The harness writes only into a file that exists (Cursor CLI)                                                 |
+| `local-file-tracked`                                                                 | **new** | never moves `state` (recorded `installed`)                                              | git tracks `.claude/settings.local.json`, so grim's values can reach a commit                                |
+| `settings-root-relative`                                                             | **new** | `not-armed` (recorded, global)                                                          | A vendor variable (recorded: `CODEX_HOME`) makes the client's settings root a relative path                  |
+| `settings-root-in-workspace`                                                         | **new** | `not-armed` (recorded, global)                                                          | The client's settings file lies inside the repository the command runs in                                    |
 
 `client-config-absent` moves `state` only when no selected client can take a
 piece, and `no-applicable-settings` reads `gated` only when nothing applies to
@@ -97,7 +97,7 @@ show `message`. Branch on `cause`, never on `message`.
   both kinds whatever the flags say; `grim consent` is a visible alias that
   only a settings-aware grim has. Global scope is always consented.
 - The ADR's prompt has one noun slot: `Hooks`, `Settings` or `Hooks and
-  settings`, with the settings clause "Settings change how your AI client
+settings`, with the settings clause "Settings change how your AI client
   behaves and what it may do."
 - grim's own consent wording is per noun: a settings run that cannot record
   consent says "workspace consent could not be recorded; nothing applied", a
@@ -120,7 +120,7 @@ show `message`. Branch on `cause`, never on `message`.
 - A hand-edited value refuses `install`/`add` with the existing forceable
   error (`code: data`, exit 65, `reason: modified`, `forceable: true`) plus
   `error.pieces`: `{package, client, file, pointer, element, marked, state,
-  wanted, current}`. `current` is the user's value (screened by grim). The
+wanted, current}`. `current` is the user's value (screened by grim). The
   message reads "N settings value(s) were set or changed outside grim; rerun
   with --force to change them".
 - `update` reports the refusal as a normal report (exit 65, the row
@@ -138,9 +138,9 @@ show `message`. Branch on `cause`, never on `message`.
 
 - `fetch --description` on a settings package with no companion fails with a
   message that names the kind `skill` (`skill 'team-defaults' (…:__grimoire):
-  tag not found`), still so at `ef2f133`; grimoire issue #301 tracks it. The
+tag not found`), still so at `ef2f133`; grimoire issue #301 tracks it. The
   extension never makes that call when `describe` says `has_description:
-  false`, so this is a grim wording issue only.
+false`, so this is a grim wording issue only.
 
 ## Search terms
 

@@ -42,7 +42,10 @@ function menuActions(source: string): Set<string> {
 suite('webview action vocabulary', () => {
   test('every data-action the templates emit is classified', () => {
     const emitted = literalActions(readSource('render.ts'));
-    assert.ok(emitted.size > 20, `expected the template sweep to find actions, got ${emitted.size}`);
+    assert.ok(
+      emitted.size > 20,
+      `expected the template sweep to find actions, got ${emitted.size}`,
+    );
     const unclassified = [...emitted].filter((a) => !(a in MUTATING_ACTIONS));
     assert.deepStrictEqual(
       unclassified,

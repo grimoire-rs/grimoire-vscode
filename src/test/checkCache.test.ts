@@ -296,9 +296,12 @@ suite('ScopeService check memory', () => {
     /** Collects the output channel's lines. */
     log?: string[];
   }): ScopeService {
-    const scopes = new ScopeService({ fsPath: '/tmp/unused' } as never, {
-      appendLine: (line: string) => options.log?.push(line),
-    } as never);
+    const scopes = new ScopeService(
+      { fsPath: '/tmp/unused' } as never,
+      {
+        appendLine: (line: string) => options.log?.push(line),
+      } as never,
+    );
     scopes.checkStore = options.store;
     scopes.projectFolder = () => '/work/app';
     scopes.run = (async <T>(args: string[], scope: Scope): Promise<GrimResult<T>> => {
