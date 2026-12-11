@@ -17,7 +17,7 @@ consent for the workspace. A mod is code your AI client loads into its own
 process. When a project declares any of them in a trusted workspace, Grimoire
 asks about each gate once per session for each kind it holds back. **Enable**
 sets the flag in `grimoire.toml`; **Allow** records consent with
-`grim hook allow`, which covers every hook, settings package and mod the lock
+`grim consent allow` (`grim hook allow` on grim 0.17.1 and older), which covers every hook, settings package and mod the lock
 pins, and both then run `grim install`. If the workspace declares a package the consent prompt did not
 name by the time you choose **Allow**, Grimoire asks again instead, as it does
 when a step of **Allow** fails. Answer **No** and Grimoire stops asking about

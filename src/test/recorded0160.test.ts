@@ -8,7 +8,7 @@ import * as path from 'path';
 import { gatePromptText, hookPromptFor } from '../gatePrompt';
 import {
   installArgs,
-  hookAllowArgs,
+  consentAllowArgs,
   configSetArgs,
   isForceable,
   isRetryable,
@@ -472,7 +472,7 @@ suite('grim 0.16.0 settings', () => {
       held: ['settings'],
     });
     assert.deepStrictEqual(gatePromptText(consent as NonNullable<typeof consent>).steps, [
-      hookAllowArgs(),
+      consentAllowArgs(undefined),
       installArgs(),
     ]);
     for (const file of [

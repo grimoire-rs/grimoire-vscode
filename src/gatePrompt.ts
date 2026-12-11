@@ -1,6 +1,6 @@
 // Pure gate selection for the hook, settings and mod project prompts. Kept free of
 // `vscode` so it runs under plain mocha.
-import { configSetArgs, dialogText, hookAllowArgs, installArgs, type StatusItem } from './grim';
+import { configSetArgs, dialogText, consentAllowArgs, installArgs, type StatusItem } from './grim';
 
 export type HookGate = 'enable' | 'enable-settings' | 'enable-mods' | 'consent';
 export type GatedKind = 'hook' | 'settings' | 'mod';
@@ -12,7 +12,7 @@ export interface GatePrompt {
   names: string[];
   /** The kinds the gate holds back now, which a "No" and the session memory
    *  cover; `kinds` when absent. The consent prompt names more, since
-   *  `grim hook allow` consents to every kind. */
+   *  `grim consent allow` consents to every kind. */
   held?: GatedKind[];
 }
 
@@ -23,7 +23,7 @@ const CONSENT_CAUSES = new Set(['workspace-not-consented', 'consent-drifted']);
 
 /** Which gate to offer for a project's status rows, and what it names. A flag
  *  gate names the rows its flag holds back; the consent gate names every row
- *  `grim hook allow` covers and lists the kinds consent holds back in `held`.
+ *  `grim consent allow` covers and lists the kinds consent holds back in `held`.
  *  Order: hook flag, settings flag, mods flag, consent. With a flag off grim never gets
  *  as far as consent. `isDeclined` skips a gate already answered for a kind.
  *  Pure; exported for tests. */
@@ -61,7 +61,7 @@ export function hookPromptFor(
   return { gate: 'consent', kinds, names: covered.map((r) => r.name), held: consentHeld };
 }
 
-/** The rows `grim hook allow` consents to. It records every hook, settings and
+/** The rows `grim consent allow` consents to. It records every hook, settings and
  *  mod package the lock pins, whatever the feature flags say
  *  (`reviewed_consent_keys` turns all three flags on, `hook_consent.rs`:98-111;
  *  `command/hook/allow.rs`:84-90 takes `consent::all_keys` of it), so this is
@@ -93,7 +93,7 @@ function coverKey(r: StatusItem): string {
  *  consents to no more than the prompt named, and `null` when `now` is not a
  *  list of rows, which Allow treats as a failed status check. It sees only
  *  what `grim status` reports: a lock entry with no status row, or a change
- *  after this check, still reaches `grim hook allow`. Pure; exported for
+ *  after this check, still reaches `grim consent allow`. Pure; exported for
  *  tests. */
 export function newlyCovered(
   shown: readonly StatusItem[] | null | undefined,
@@ -162,7 +162,10 @@ const CONSENT_PARTS: Record<
 };
 
 /** The toast text, accept label, grim steps and progress title for a gate. */
-export function gatePromptText(prompt: GatePrompt): {
+export function gatePromptText(
+  prompt: GatePrompt,
+  grimVersion?: string,
+): {
   message: string;
   yes: string;
   steps: string[][];
@@ -206,7 +209,7 @@ export function gatePromptText(prompt: GatePrompt): {
       title: 'Enabling mods',
     };
   }
-  const steps = [hookAllowArgs(), installArgs()];
+  const steps = [consentAllowArgs(grimVersion), installArgs()];
   const present = KINDS.filter((k) => prompt.kinds.includes(k));
   if (present.length === 1 && present[0] === 'hook') {
     return {

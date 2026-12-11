@@ -10,7 +10,7 @@ import {
   type GatedKind,
   type HookGate,
 } from '../gatePrompt';
-import { configSetArgs, hookAllowArgs, installArgs } from '../grim';
+import { configSetArgs, consentAllowArgs, installArgs } from '../grim';
 
 const row = (
   name: string,
@@ -33,6 +33,20 @@ const row = (
 });
 
 suite('hookPromptFor', () => {
+  test('consentAllowArgs picks the consent command by grim version', () => {
+    assert.deepStrictEqual(consentAllowArgs('0.17.2'), ['consent', 'allow']);
+    assert.deepStrictEqual(consentAllowArgs('0.18.0'), ['consent', 'allow']);
+    assert.deepStrictEqual(consentAllowArgs('0.17.1'), ['hook', 'allow']);
+    assert.deepStrictEqual(consentAllowArgs(undefined), ['hook', 'allow']);
+  });
+
+  test('gatePromptText runs the consent command the grim version has', () => {
+    const gate = (v?: string) =>
+      gatePromptText({ gate: 'consent', kinds: ['hook'], names: ['a'] }, v).steps[0];
+    assert.deepStrictEqual(gate('0.17.1'), ['hook', 'allow']);
+    assert.deepStrictEqual(gate('0.17.2'), ['consent', 'allow']);
+  });
+
   test('consent prompt covers flag-off rows too', () => {
     const rows = [
       row('h', ['feature-flag-off']),
@@ -49,7 +63,7 @@ suite('hookPromptFor', () => {
 
   test('consent prompt names rows another cause holds, and armed ones', () => {
     // grim reports one cause per client, and a cause ranked ahead of consent
-    // hides it; grim hook allow still consents to that row.
+    // hides it; grim consent allow still consents to that row.
     const rows = [
       row('s', ['workspace-not-consented'], 'settings'),
       row('h', ['client-has-no-hook-surface']),
@@ -65,7 +79,7 @@ suite('hookPromptFor', () => {
   });
 
   test('consent prompt leaves out a row the lock does not pin', () => {
-    // grim hook allow consents only to what the lock pins.
+    // grim consent allow consents only to what the lock pins.
     const rows = [
       row('s', ['workspace-not-consented'], 'settings'),
       row('local', ['feature-flag-off'], 'hook', null),
@@ -290,7 +304,7 @@ suite('mod gates', () => {
         assert.strictEqual(KIND_WORDS[k].test(text.title), kinds.includes(k), text.title);
       }
       assert.ok(text.message.includes('(x)'));
-      assert.deepStrictEqual(text.steps, [hookAllowArgs(), installArgs()]);
+      assert.deepStrictEqual(text.steps, [consentAllowArgs(undefined), installArgs()]);
     }
     assert.strictEqual(count, 7);
   });
@@ -311,7 +325,7 @@ suite('mod gates', () => {
   });
 
   test('consent covers a pinned mod whatever its flag says', () => {
-    // grim hook allow records every pinned mod (reviewed_consent_keys turns
+    // grim consent allow records every pinned mod (reviewed_consent_keys turns
     // every flag on), so a flag-off mod is covered once consent is asked.
     const p = hookPromptFor(
       [row('h', ['workspace-not-consented']), modRow('m', 'feature-flag-off')],
@@ -411,7 +425,7 @@ suite('gatePromptText', () => {
         'Grimoire: This workspace declares hooks (a) that run commands on ' +
         "your agents' tool calls. Allow them to run?",
       yes: 'Allow',
-      steps: [hookAllowArgs(), installArgs()],
+      steps: [consentAllowArgs(undefined), installArgs()],
       title: 'Allowing hooks',
     });
   });
@@ -427,7 +441,7 @@ suite('gatePromptText', () => {
       text.message.includes('Settings change how your AI client behaves and what it may do.'),
     );
     assert.strictEqual(text.yes, 'Allow');
-    assert.deepStrictEqual(text.steps, [hookAllowArgs(), installArgs()]);
+    assert.deepStrictEqual(text.steps, [consentAllowArgs(undefined), installArgs()]);
     assert.strictEqual(text.title, 'Allowing settings');
   });
 
@@ -440,7 +454,7 @@ suite('gatePromptText', () => {
           "Hooks run commands on your agents' tool calls. Settings change how your AI client " +
           'behaves and what it may do. Allow hooks to run and settings to apply?',
         yes: 'Allow',
-        steps: [hookAllowArgs(), installArgs()],
+        steps: [consentAllowArgs(undefined), installArgs()],
         title: 'Allowing hooks and settings',
       },
     );

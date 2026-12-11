@@ -8,7 +8,7 @@ import { recordedSettingsDir, recordedSettingsRaw } from './fixtures/recorded';
 import { gatePromptText, hookPromptFor } from '../gatePrompt';
 import {
   configSetArgs,
-  hookAllowArgs,
+  consentAllowArgs,
   installArgs,
   parseReport,
   refusedNames,
@@ -203,7 +203,7 @@ suite('recorded settings gate prompts', () => {
     const text = gatePromptText(prompt as NonNullable<typeof prompt>);
     assert.ok(text.message.includes('settings packages'));
     assert.ok(!text.message.includes('hooks'));
-    assert.deepStrictEqual(text.steps, [hookAllowArgs(), installArgs()]);
+    assert.deepStrictEqual(text.steps, [consentAllowArgs(undefined), installArgs()]);
   });
 
   test('a hook row awaiting consent joins the settings row in one prompt', () => {
